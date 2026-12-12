@@ -111,8 +111,8 @@ ol.how{margin:0;padding-left:20px;display:grid;gap:4px}
    <p class="note">Anahtar yalnız bu sayfanın belleğinde tutulur. Dosyaya yazılmaz ve hiçbir yere kaydedilmez. Sayfayı yenileyince silinir.</p>
    <div class="sliders">
     <label>Piksel fark eşiği <output id="pixThrO"></output><input id="pixThr" type="range" min="10" max="120" value="40"></label>
-    <label>Göz doluluk eşiği (%) <output id="cellThrO"></output><input id="cellThr" type="range" min="1" max="40" value="7"></label>
-    <label>Kenar artışı eşiği (%) <output id="edgeThrO"></output><input id="edgeThr" type="range" min="1" max="30" value="5"></label>
+    <label>Göz doluluk eşiği (%) <output id="cellThrO"></output><input id="cellThr" type="range" min="1" max="60" value="25"></label>
+    <label>Kenar artışı eşiği (%) <output id="edgeThrO"></output><input id="edgeThr" type="range" min="1" max="30" value="3"></label>
     <label>Göz kenar payı (%) <output id="roiO"></output><input id="roi" type="range" min="5" max="30" value="15"></label>
    </div>
   </div>
@@ -238,6 +238,10 @@ pre.raw{background:var(--screen);color:#cfe9d8;padding:12px;border-radius:8px;fo
  <div class="msg" id="batchMsg"></div>
  <div class="scroll"><table class="bt" id="batchTable"></table></div>
  <div class="metrics" id="metrics"></div>
+ <figure id="scatterBox" hidden style="margin:16px 0 0">
+  <svg id="scatter" viewBox="0 0 720 380" style="width:100%;height:auto;background:var(--bg);border-radius:10px" role="img" aria-label="Karar uzayı grafiği"></svg>
+  <figcaption class="note">Her nokta bir göz. Yeşil alan = sistemin VAR dediği bölge. Kırmızı nokta gerçekte boş, yeşil nokta gerçekte dolu göz; siyah halkalı noktalar yanlış karar. Eşikleri kaydırınca grafik ve tablolar yeniden hesaplanır.</figcaption>
+ </figure>
 </section>
 
 <section class="card">
@@ -255,10 +259,11 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const CELL = 120, EDGE_PIX = 90, MAXDIM = 1400;
 
 /* ---------- durum ---------- */
-const S = {autoReg:true, colorCheck:true, rows:2, cols:7, pixThr:40, cellThr:7, edgeThr:5, roi:15, mode:'auto', model:'gemini-3.8-flash', delay:5};
+const S = {ver:4, autoReg:true, colorCheck:true, rows:2, cols:7, pixThr:40, cellThr:25, edgeThr:3, roi:15, mode:'auto', model:'gemini-3.8-flash', delay:5};
 let lastManual = null, corners = null, rel = null, refImg = null, testImg = null, viewImg = null, last = null, lastGem = null;
 const batch = [], log = [];
 try { Object.assign(S, JSON.parse(localStorage.getItem('gk-ayar') || '{}')); corners = JSON.parse(localStorage.getItem('gk-kose') || 'null'); rel = JSON.parse(localStorage.getItem('gk-rel') || 'null'); } catch (e) {}
+if (S.ver !== 4) { S.cellThr = 25; S.edgeThr = 3; S.ver = 4; corners = null; rel = null; try { localStorage.removeItem('gk-kose'); localStorage.removeItem('gk-rel'); } catch (e) {} } // eski sürümlerin eşik ve köşe kayıtlarını temizle
 const save = () => { try { localStorage.setItem('gk-ayar', JSON.stringify(S)); localStorage.setItem('gk-kose', JSON.stringify(corners)); localStorage.setItem('gk-rel', JSON.stringify(rel)); } catch (e) {} };
 
 /* ---------- ayarlar ---------- */
@@ -271,6 +276,7 @@ for (const k of ['rows','cols','pixThr','cellThr','edgeThr','roi','mode','model'
     save();
     if (['rows','cols'].includes(k)) drawView();
     if (last && ['pixThr','cellThr','edgeThr','roi','mode'].includes(k)) runLocal(false);
+    if (['pixThr','cellThr','edgeThr','roi','mode'].includes(k) && batch.some(b => b.loc)) { clearTimeout(window.__rb); window.__rb = setTimeout(() => { for (const b of batch) if (b.loc) b.loc = analyze(b.im, refImg); drawBatch(); }, 350); }
   });
 }
 
@@ -285,7 +291,7 @@ $('colorCheck').addEventListener('change', () => { S.colorCheck = $('colorCheck'
 function detectTray(im) {
   const sw = im.data.width, sh = im.data.height, k = Math.max(1, Math.round(sw / 320)), w = Math.floor(sw / k), h = Math.floor(sh / k), d = im.data.data;
   const m = new Uint8Array(w * h), lab = new Int32Array(w * h), st = new Int32Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = (y * k * sw + x * k) * 4, mx = Math.max(d[o], d[o + 1], d[o + 2]), mn = Math.min(d[o], d[o + 1], d[o + 2]); if (mx > 140 && mx - mn < .14 * mx) m[y * w + x] = 1; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = (y * k * sw + x * k) * 4, mx = Math.max(d[o], d[o + 1], d[o + 2]), mn = Math.min(d[o], d[o + 1], d[o + 2]); if (mx > 85 && mx - mn < .17 * mx) m[y * w + x] = 1; }
   let best = 0, bestId = 0, id = 0;
   for (let i = 0; i < w * h; i++) if (m[i] && !lab[i]) {
     id++; let n = 0, sp = 0; st[sp++] = i; lab[i] = id;
@@ -294,10 +300,40 @@ function detectTray(im) {
     if (n > best) { best = n; bestId = id; }
   }
   if (best < w * h * .03) return null;
-  let tl = [0, 0, 1e9], tr = [0, 0, -1e9], br = [0, 0, -1e9], bl = [0, 0, 1e9];
-  for (let i = 0; i < w * h; i++) if (lab[i] === bestId) { const x = i % w, y = (i / w) | 0, a = x + y, b = x - y;
-    if (a < tl[2]) tl = [x, y, a]; if (a > br[2]) br = [x, y, a]; if (b > tr[2]) tr = [x, y, b]; if (b < bl[2]) bl = [x, y, b]; }
-  return [tl, tr, br, bl].map(q => [(q[0] + .5) * k / sw, (q[1] + .5) * k / sh]);
+  // dört kenara doğru oturt (yuvarlak köşeler ve eksik parçalar dışarıda kalsın diye kenarların orta bölümü kullanılır)
+  let x0 = w, x1 = 0, y0 = h, y1 = 0;
+  for (let i = 0; i < w * h; i++) if (lab[i] === bestId) { const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const L = [], Rr = [], Tp = [], Bt = [], bw = x1 - x0, bh = y1 - y0;
+  for (let y = Math.round(y0 + bh * .2); y <= y1 - bh * .2; y++) { let a = -1, b = -1; for (let x = x0; x <= x1; x++) if (lab[y * w + x] === bestId) { if (a < 0) a = x; b = x; } if (a >= 0) { L.push([y, a]); Rr.push([y, b]); } }
+  for (let x = Math.round(x0 + bw * .15); x <= x1 - bw * .15; x++) { let a = -1, b = -1; for (let y = y0; y <= y1; y++) if (lab[y * w + x] === bestId) { if (a < 0) a = y; b = y; } if (a >= 0) { Tp.push([x, a]); Bt.push([x, b]); } }
+  const fl = [L, Rr, Tp, Bt].map(fitLine); if (fl.some(f => !f)) return null;
+  const cross = (v, hz) => { const x = (v[0] * hz[1] + v[1]) / (1 - v[0] * hz[0]); return [x, hz[0] * x + hz[1]]; }; // x = a·y + b  ile  y = c·x + d
+  const q = [cross(fl[0], fl[2]), cross(fl[1], fl[2]), cross(fl[1], fl[3]), cross(fl[0], fl[3])];
+  // akıl kontrolü: köşeler kutuya yakın olmalı ve açılar dik açıdan çok sapmamalı
+  const pad = Math.max(bw, bh) * .12;
+  if (q.some(([x, y]) => !isFinite(x) || x < x0 - pad || x > x1 + pad || y < y0 - pad || y > y1 + pad)) return null;
+  for (let i = 0; i < 4; i++) { const a = q[(i + 3) % 4], b = q[i], c = q[(i + 1) % 4], u = [a[0] - b[0], a[1] - b[1]], v = [c[0] - b[0], c[1] - b[1]];
+    const cs = (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v)); if (Math.abs(cs) > .26) return null; }
+  return q.map(p => [(p[0] + .5) * k / sw, (p[1] + .5) * k / sh]);
+}
+function fitLine(pts) { // s = a·t + b · RANSAC: en çok noktayı ±1.5 px içinde tutan doğru, sonra en küçük kareler
+  if (pts.length < 8) return null;
+  let bestN = -1, use = pts;
+  const step = Math.max(1, Math.floor(pts.length / 40));
+  for (let i = 0; i < pts.length; i += step) for (let j = i + Math.floor(pts.length / 4); j < pts.length; j += step) {
+    const [t1, v1] = pts[i], [t2, v2] = pts[j]; if (t1 === t2) continue;
+    const aa = (v2 - v1) / (t2 - t1), bb = v1 - aa * t1; let n = 0;
+    for (const [t, v] of pts) if (Math.abs(v - (aa * t + bb)) <= 1.5) n++;
+    if (n > bestN) { bestN = n; use = pts.filter(([t, v]) => Math.abs(v - (aa * t + bb)) <= 1.5); }
+  }
+  let a = 0, b = 0;
+  for (let it = 0; it < 3; it++) {
+    const n = use.length; if (n < 5) return null;
+    let st = 0, ss = 0, stt = 0, sts = 0; for (const [t, v] of use) { st += t; ss += v; stt += t * t; sts += t * v; }
+    const d = n * stt - st * st; a = d ? (n * sts - st * ss) / d : 0; b = (ss - a * st) / n;
+    use = pts.filter(([t, v]) => Math.abs(v - (a * t + b)) <= 1.5);
+  }
+  return [a, b];
 }
 const UNIT = [[0, 0], [1, 0], [1, 1], [0, 1]];
 const ok4 = c => c && c.length === 4;
@@ -332,12 +368,12 @@ function align(im, tpl, init) {
   const gain = med(G) / med(sample(c).filter(v => v >= 0));
   const cost = cc => { const q = sample(cc); let e = 0; for (let i = 0; i < n; i++) e += q[i] < 0 ? 40 : Math.min(40, Math.abs(q[i] * gain - G[i])); return e; };
   let best = cost(c), bx = 0, by = 0;
-  const span = Math.round(Math.max(w, h) * .035), stp = Math.max(2, Math.round(span / 8));
+  const span = Math.round(Math.max(w, h) * .025), stp = Math.max(2, Math.round(span / 8)), lim = Math.max(w, h) * .02;
   for (let dy = -span; dy <= span; dy += stp) for (let dx = -span; dx <= span; dx += stp) { const e = cost(c.map(p => [p[0] + dx, p[1] + dy])); if (e < best) { best = e; bx = dx; by = dy; } }
-  c = c.map(p => [p[0] + bx, p[1] + by]);
+  c = c.map(p => [p[0] + bx, p[1] + by]); const c0 = c.map(p => p.slice());
   for (let step = stp; step >= .5; step /= 2) { let imp = true, it = 0;
     while (imp && it++ < 25) { imp = false;
-      for (let k = 0; k < 4; k++) for (let a = 0; a < 2; a++) for (const sg of [-1, 1]) { const cc = c.map(p => p.slice()); cc[k][a] += sg * step; const e = cost(cc); if (e < best) { best = e; c = cc; imp = true; } } } }
+      for (let k = 0; k < 4; k++) for (let a = 0; a < 2; a++) for (const sg of [-1, 1]) { const cc = c.map(p => p.slice()); cc[k][a] += sg * step; if (Math.abs(cc[k][a] - c0[k][a]) > lim) continue; const e = cost(cc); if (e < best) { best = e; c = cc; imp = true; } } } }
   return {corners:c.map(p => [p[0] / w, p[1] / h]), err:best / n};
 }
 function tplFor(im) {
@@ -526,17 +562,22 @@ function fillHoles(m, w, h) { // kenardan ulaşılamayan boş bölgeler = delik 
   return out;
 }
 const COLORS = {kırmızı:'#d62828', turuncu:'#f57c00', sarı:'#f6c700', yeşil:'#1f9d45', mavi:'#1e5fd6', mor:'#7b3fbf', pembe:'#e85d9b', kahverengi:'#7a4a24', siyah:'#1b1b1b', gri:'#8b9196', beyaz:'#f4f1e6'};
-function colorName(r, g, b) { // HSV ile piksel renk adı
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), v = mx / 255, s = mx ? (mx - mn) / mx : 0;
-  if (v < .18) return 'siyah';
-  if (s < .2) return v > .72 ? 'beyaz' : v < .3 ? 'siyah' : 'gri';
+function colorName(r, g, b, W = 255) { // HSV ile piksel renk adı · W = o fotoğraftaki kalıp beyazının parlaklığı (beyaz dengesi)
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), v = mx / W, s = mx ? (mx - mn) / mx : 0;
+  if (s < .25) return v > .6 ? 'beyaz' : v < .38 ? 'siyah' : 'gri';
+  if (v < .45) { const h0 = mx === r ? ((g - b) / (mx - mn) + 6) % 6 * 60 : mx === g ? ((b - r) / (mx - mn) + 2) * 60 : ((r - g) / (mx - mn) + 4) * 60;
+    if (h0 >= 8 && h0 < 50) return 'kahverengi'; if (s < .45) return 'siyah'; }
   let hh = mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4; hh = (hh * 60 + 360) % 360;
-  if (hh >= 8 && hh < 45 && v < .58) return 'kahverengi';
+  if (hh >= 8 && hh < 45 && v < .62) return 'kahverengi';
   if (hh < 12 || hh >= 340) return 'kırmızı'; if (hh < 40) return 'turuncu'; if (hh < 70) return 'sarı';
   if (hh < 165) return 'yeşil'; if (hh < 255) return 'mavi'; if (hh < 290) return 'mor'; return 'pembe';
 }
 function pickColor(cnt, n) { // gri/siyah çoğu zaman gölgedir: başka bir renk %20'yi geçiyorsa onu seç
-  const e = Object.entries(cnt).sort((a, b) => b[1] - a[1]), main = e.find(([k, v]) => !['gri', 'siyah'].includes(k) && v / n >= .2);
+  const e = Object.entries(cnt).sort((a, b) => b[1] - a[1]), chrom = e.find(([k, v]) => !['gri', 'siyah', 'beyaz', 'kahverengi'].includes(k) && v / n >= .25);
+  if (chrom) return chrom[0];
+  if ((cnt.beyaz || 0) / n >= .3) return 'beyaz'; // sıcak ışıkta beyaz parçanın gölgesi kahverengimsi görünür
+  if ((cnt.kahverengi || 0) / n >= .3) return 'kahverengi';
+  const main = e.find(([k, v]) => !['gri', 'siyah'].includes(k) && v / n >= .2);
   return main ? main[0] : e[0][0];
 }
 const normColor = c => { c = String(c || '').toLowerCase().trim(); const syn = {krem:'beyaz', bej:'beyaz', 'kırık beyaz':'beyaz', lacivert:'mavi', turkuaz:'mavi', 'açık mavi':'mavi', bordo:'kırmızı', kahve:'kahverengi', eflatun:'mor', lila:'mor', 'koyu yeşil':'yeşil', altın:'sarı'}; return syn[c] || c; };
@@ -548,6 +589,7 @@ function analyze(im, ref) {
   const T = blur(rectify(im), 2), R = useRef ? blur(rectify(ref), 2) : null;
   const mT = bandMedian(T), gain = R ? bandMedian(R).map((v, c) => Math.min(1.6, Math.max(.6, v / mT[c]))) : [1, 1, 1];
   for (let i = 0; i < T.d.length; i += 4) for (let c = 0; c < 3; c++) T.d[i + c] = T.d[i + c] * gain[c];
+  const trayW = Math.max(...bandMedian(T));
   const gT = grayOf(T), eT = sobel(gT, T.w, T.h), gR = R && grayOf(R), eR = R && sobel(gR, R.w, R.h);
   const trayGray = R ? null : (() => { const m = bandMedian(T); return .299 * m[0] + .587 * m[1] + .114 * m[2]; })();
   const mask = new Uint8Array(T.w * T.h), m0 = Math.round(CELL * S.roi / 100), cells = [];
@@ -567,31 +609,38 @@ function analyze(im, ref) {
       n++; sg += gT[p]; if (eT[p] > EDGE_PIX) ed++;
       const mx = Math.max(r, g, b), s = mx ? (mx - Math.min(r, g, b)) / mx : 0; sat += s;
       let on;
-      if (R) { const q = cl(v + dy, 0, R.h - 1) * R.w + cl(u + dx, 0, R.w - 1), qo = q * 4; sgR += gR[q]; if (eR[q] > EDGE_PIX) edR++; const dr = r - R.d[qo], dg = g - R.d[qo + 1], db = b - R.d[qo + 2]; on = dr * dr + dg * dg + db * db > thr2; }
+      if (R) { const q = cl(v + dy, 0, R.h - 1) * R.w + cl(u + dx, 0, R.w - 1), qo = q * 4; sgR += gR[q]; if (eR[q] > EDGE_PIX) edR++; const rr0 = R.d[qo], rg0 = R.d[qo + 1], rb0 = R.d[qo + 2], dr = r - rr0, dg = g - rg0, db = b - rb0;
+        const rmx = Math.max(rr0, rg0, rb0), rs = rmx ? (rmx - Math.min(rr0, rg0, rb0)) / rmx : 0;
+        // ikisi de renksizse (beyaz/gri) fark büyük olasılıkla gölge/parlaklıktır: eşik 2 kat
+        on = s < .15 && rs < .15 ? Math.abs(gT[p] - gR[q]) > S.pixThr * 2 : dr * dr + dg * dg + db * db > thr2; }
       else on = (s > .22 && mx > 40) || gT[p] < trayGray - S.pixThr * 1.5;
       if (on) { hit++; mask[p] = 1; }
     }
     // --- tanıma eki: morfolojik kapama + delik doldurma (beyaz-beyaz düşük kontrastta parçanın çevresi halka gibi çıkar; içi doldurulur)
     const X0 = i * CELL + m0, Y0 = j * CELL + m0, rw = CELL - 2 * m0, rh = CELL - 2 * m0;
     const Lm = new Uint8Array(rw * rh); for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) Lm[y * rw + x] = mask[(Y0 + y) * T.w + X0 + x];
-    // gürültü halkası doldurulmasın: ham fark eşiğin yarısına ulaşmıyorsa doldurma yapılmaz
-    const Fm = hit / n * 100 >= S.cellThr * .5 ? fillHoles(morph(morph(Lm, rw, rh, 3, 1), rw, rh, 3, 0), rw, rh) : Lm;
-    let fill = 0; const cnt = {}; let sr = 0, sgc = 0, sb = 0, rr = 0, rg = 0, rb = 0;
+    // --- karar: iki özellik (MÖ'deki gibi özellikleri mühendis seçer)
+    //   x1 = fark skoru (referanstan farklı piksel oranı), x2 = kenar artışı (test kenar % − referans kenar %)
+    //   VAR ⇔ x1 ≥ doluluk eşiği  VEYA  (x2 ≥ kenar eşiği VE x1 ≥ %2)   · beyaz parça fark vermez ama çıkıntıları kenar verir
+    const rawScore = hit / n, edge = ed / n, edgeR = R ? edR / n : 0, dEdge = R ? edge - edgeR : edge;
+    const cthr = R ? S.cellThr : S.cellThr * .3, a = rawScore * 100 >= cthr, bEdge = dEdge * 100 >= (R ? S.edgeThr : S.edgeThr * 2) && rawScore >= .02;
+    const present = a || bEdge;
+    // gürültü halkası doldurulmasın: yalnız VAR kararı verilen gözde doldurma yapılır
+    const Fm = present ? fillHoles(morph(morph(Lm, rw, rh, 3, 1), rw, rh, 3, 0), rw, rh) : Lm;
+    let fill = 0, rawN = 0; const cnt = {}, cntR = {}; let sr = 0, sgc = 0, sb = 0, rr = 0, rg = 0, rb = 0;
     for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) if (Fm[y * rw + x]) {
       fill++; const p = (Y0 + y) * T.w + X0 + x, o = p * 4; if (!mask[p]) mask[p] = 2;
-      const nm = colorName(T.d[o], T.d[o + 1], T.d[o + 2]); cnt[nm] = (cnt[nm] || 0) + 1;
+      const nm = colorName(T.d[o], T.d[o + 1], T.d[o + 2], trayW); cnt[nm] = (cnt[nm] || 0) + 1; if (mask[p] === 1) { rawN++; cntR[nm] = (cntR[nm] || 0) + 1; }
       sr += T.d[o]; sgc += T.d[o + 1]; sb += T.d[o + 2];
       if (R) { const qo = (cl(Y0 + y + dy, 0, R.h - 1) * R.w + cl(X0 + x + dx, 0, R.w - 1)) * 4; rr += R.d[qo]; rg += R.d[qo + 1]; rb += R.d[qo + 2]; }
     }
-    const rawScore = hit / n;
-    hit = fill;
-    const score = hit / n, edge = ed / n, edgeR = R ? edR / n : 0, dEdge = R ? edge - edgeR : edge;
-    const a = score * 100 >= S.cellThr, bEdge = dEdge * 100 >= (R ? S.edgeThr : S.edgeThr * 2);
-    const present = a || bEdge, ratio = score * 100 / S.cellThr;
-    const conf = present ? Math.min(.99, .5 + .5 * Math.min(1, a ? ratio - 1 : .4)) : Math.min(.99, .5 + .5 * Math.max(0, 1 - ratio));
-    const color = fill ? pickColor(cnt, fill) : '', rgb = fill ? [sr / fill, sgc / fill, sb / fill] : null;
+    const score = fill / n, ratio = rawScore * 100 / cthr, eRatio = dEdge * 100 / S.edgeThr;
+    // güven: karar sınırına uzaklık
+    const conf = present ? Math.min(.99, .5 + .5 * Math.min(1, Math.max(a ? ratio - 1 : 0, bEdge ? (eRatio - 1) / 2 : 0))) : Math.min(.99, .5 + .5 * Math.max(0, Math.min(1 - ratio, 1 - Math.max(0, eRatio)) ));
+    // renk: doğrudan fark bulunan pikseller yeterliyse yalnız onlardan (zemin/gölge karışmasın), değilse doldurulmuş bölgeden (beyaz parça)
+    const color = !fill ? '' : rawN >= fill * .35 ? pickColor(cntR, rawN) : pickColor(cnt, fill), rgb = fill ? [sr / fill, sgc / fill, sb / fill] : null;
     const contrast = fill && R ? Math.hypot(sr / fill - rr / fill, sgc / fill - rg / fill, sb / fill - rb / fill) : null;
-    cells.push({rawScore, color: present ? color : '', rgb, contrast, low: present && contrast != null && contrast < 70, id:j * S.cols + i + 1, r:j, c:i, mean:sg / n, refMean:R ? sgR / n : null, edge, edgeR:R ? edgeR : null, sat:sat / n, score, present, conf, dx, dy, by:a ? 'fark' : bEdge ? 'kenar' : ''});
+    cells.push({cnt, fillN:fill, rawScore, color: present ? color : '', rgb, contrast, low: present && contrast != null && contrast < 70, id:j * S.cols + i + 1, r:j, c:i, mean:sg / n, refMean:R ? sgR / n : null, edge, edgeR:R ? edgeR : null, sat:sat / n, score, dEdge, present, conf, dx, dy, by:a ? 'fark' : bEdge ? 'kenar' : ''});
   }
   return {name:im.name, reg:im.manual ? 'elle' : im.regKey ? `otomatik · ${im.regErr.toFixed(1)} · ${Math.round(im.regMs)} ms` : 'yok', cells, T, gT, eT, mask, useRef:!!R, gain, ms:performance.now() - t0, rows:S.rows, cols:S.cols};
 }
@@ -655,6 +704,7 @@ function verdict(f) { return f.some(x => x.F === 'İNCELE') ? 'İNCELE' : f.some
 function put(cv, w, h, fill) { cv.width = w; cv.height = h; const g = cv.getContext('2d'); const id = g.createImageData(w, h); fill(id.data); g.putImageData(id, 0, 0); return g; }
 function render(res, gem) {
   $('pipeCard').hidden = false; $('resCard').hidden = false;
+  window.__gk = res;
   const {T, gT, eT, mask} = res, w = T.w, h = T.h, N = w * h;
   put($('cRect'), w, h, d => d.set(T.d));
   put($('cGray'), w, h, d => { for (let i = 0; i < N; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = gT[i]; d[i * 4 + 3] = 255; } });
@@ -663,19 +713,19 @@ function render(res, gem) {
   $('diffCap').textContent = res.useRef ? '4 · Fark maskesi: kırmızı = fark, turuncu = doldurulan bölge' : '4 · Nesne maskesi (renk + koyuluk, referanssız)';
   const f = fuse(res, gem);
   const g = put($('cHeat'), w, h, d => d.set(T.d)), m0 = Math.round(CELL * S.roi / 100);
-  g.font = '700 18px Barlow, sans-serif';
+  g.font = '700 16px Barlow, sans-serif';
   for (const c of res.cells) {
     const x = c.c * CELL, y = c.r * CELL, st = f[c.id - 1].F;
     g.fillStyle = st === 'VAR' ? 'rgba(22,163,74,.28)' : st === 'YOK' ? 'rgba(220,38,38,.38)' : 'rgba(242,183,5,.4)';
     g.fillRect(x, y, CELL, CELL);
     g.setLineDash([5, 4]); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(x + m0, y + m0, CELL - 2 * m0, CELL - 2 * m0); g.setLineDash([]);
     g.strokeStyle = '#111'; g.strokeRect(x, y, CELL, CELL);
-    g.fillStyle = '#000'; g.fillRect(x + 2, y + 2, 74, 22); g.fillStyle = '#fff'; g.fillText(c.id + ' · ' + Math.round(c.score * 100) + '%', x + 5, y + 19);
+    g.fillStyle = '#000'; g.fillRect(x + 2, y + 2, 112, 22); g.fillStyle = '#fff'; g.fillText(c.id + ' · ' + Math.round(c.rawScore * 100) + '% · k' + (c.dEdge >= 0 ? '+' : '') + Math.round(c.dEdge * 100), x + 5, y + 19);
   }
   // kutucuklar
   $('tiles').style.gridTemplateColumns = `repeat(${S.cols},minmax(92px,1fr))`;
   const sw = (n) => n ? `<i class="sw" style="background:${COLORS[n] || '#999'}"></i>${esc(n)}` : '—';
-  $('tiles').innerHTML = res.cells.map((c, k) => { const x = f[k]; return `<div class="tile" data-f="${x.F}"><b>${c.id}</b><span class="st">${x.F}</span><span>Yerel: ${x.L} · ${Math.round(c.score * 100)}%</span>${x.L === 'VAR' ? `<span>Renk: ${sw(x.col)}${x.low ? ' <em>düşük kontrast</em>' : ''}</span>` : ''}<span>Gemini: ${x.G ? esc(x.G) + (x.gconf != null ? ' · ' + Math.round(x.gconf * 100) + '%' : '') : '—'}</span>${x.G === 'VAR' ? `<span>G. renk: ${sw(x.gcol)}</span>` : ''}${x.why ? `<span class="why">Neden: ${x.why === 'renk' ? 'renk uyuşmuyor' : 'var/yok uyuşmuyor'}</span>` : ''}</div>`; }).join('');
+  $('tiles').innerHTML = res.cells.map((c, k) => { const x = f[k]; return `<div class="tile" data-f="${x.F}"><b>${c.id}</b><span class="st">${x.F}</span><span>Yerel: ${x.L} · fark ${Math.round(c.rawScore * 100)}% · kenar ${c.dEdge >= 0 ? '+' : ''}${(c.dEdge * 100).toFixed(0)}%</span>${x.L === 'VAR' ? `<span>Renk: ${sw(x.col)}${x.low ? ' <em>düşük kontrast</em>' : ''}</span>` : ''}<span>Gemini: ${x.G ? esc(x.G) + (x.gconf != null ? ' · ' + Math.round(x.gconf * 100) + '%' : '') : '—'}</span>${x.G === 'VAR' ? `<span>G. renk: ${sw(x.gcol)}</span>` : ''}${x.why ? `<span class="why">Neden: ${x.why === 'renk' ? 'renk uyuşmuyor' : 'var/yok uyuşmuyor'}</span>` : ''}</div>`; }).join('');
   const v = verdict(f), miss = f.filter(x => x.F === 'YOK').map(x => x.id), rev = f.filter(x => x.F === 'İNCELE').map(x => x.id);
   const agree = gem ? f.filter(x => x.G === x.L).length : null, both = f.filter(x => x.L === 'VAR' && x.G === 'VAR' && x.col && x.gcol), cAgree = both.filter(x => x.col === x.gcol).length;
   $('kpis').innerHTML = [
@@ -693,8 +743,8 @@ function render(res, gem) {
     let t = gem.raw; try { t = JSON.stringify(JSON.parse(gem.raw.replace(/```json|```/g, '').trim()), null, 2); } catch (e) {}
     $('gemRaw').textContent = t;
   }
-  $('cellTable').innerHTML = '<tr><th>Göz</th><th>Ort. gri</th><th>Ref. gri</th><th>Kenar %</th><th>Ref. kenar %</th><th>Kayma (px)</th><th>Ham fark</th><th>Doluluk (doldurulmuş)</th><th>Neden</th><th>Yerel</th><th>Renk</th><th>Kontrast</th><th>Gemini</th><th>G. renk</th><th>Nesne</th><th>Son</th></tr>' +
-    res.cells.map((c, k) => `<tr><td>${c.id}</td><td class="n">${c.mean.toFixed(0)}</td><td class="n">${c.refMean == null ? '—' : c.refMean.toFixed(0)}</td><td class="n">${(c.edge * 100).toFixed(1)}</td><td class="n">${c.edgeR == null ? '—' : (c.edgeR * 100).toFixed(1)}</td><td class="n">${res.useRef ? c.dx + ', ' + c.dy : '—'}</td><td class="n">${(c.rawScore * 100).toFixed(1)}%</td><td class="n">${(c.score * 100).toFixed(1)}%</td><td>${c.by || '—'}</td><td>${f[k].L} (${Math.round(c.conf * 100)}%)</td><td>${c.color || '—'}</td><td class="n">${c.contrast == null || !c.present ? '—' : c.contrast.toFixed(0)}</td><td>${f[k].G || '—'}</td><td>${f[k].gcol || '—'}</td><td>${esc(f[k].item) || '—'}</td><td><b>${f[k].F}</b></td></tr>`).join('');
+  $('cellTable').innerHTML = '<tr><th>Göz</th><th>Ort. gri</th><th>Ref. gri</th><th>Kenar %</th><th>Ref. kenar %</th><th>Kayma (px)</th><th>Fark skoru (x1)</th><th>Kenar artışı (x2)</th><th>Doluluk (doldurulmuş)</th><th>Neden</th><th>Yerel</th><th>Renk</th><th>Kontrast</th><th>Gemini</th><th>G. renk</th><th>Nesne</th><th>Son</th></tr>' +
+    res.cells.map((c, k) => `<tr><td>${c.id}</td><td class="n">${c.mean.toFixed(0)}</td><td class="n">${c.refMean == null ? '—' : c.refMean.toFixed(0)}</td><td class="n">${(c.edge * 100).toFixed(1)}</td><td class="n">${c.edgeR == null ? '—' : (c.edgeR * 100).toFixed(1)}</td><td class="n">${res.useRef ? c.dx + ', ' + c.dy : '—'}</td><td class="n">${(c.rawScore * 100).toFixed(1)}%</td><td class="n">${(c.dEdge * 100).toFixed(1)}%</td><td class="n">${(c.score * 100).toFixed(1)}%</td><td>${c.by || '—'}</td><td>${f[k].L} (${Math.round(c.conf * 100)}%)</td><td>${c.color || '—'}</td><td class="n">${c.contrast == null || !c.present ? '—' : c.contrast.toFixed(0)}</td><td>${f[k].G || '—'}</td><td>${f[k].gcol || '—'}</td><td>${esc(f[k].item) || '—'}</td><td><b>${f[k].F}</b></td></tr>`).join('');
   const lamp = $('lamp'); lamp.dataset.s = v; $('lampTxt').textContent = v;
   $('lampSub').textContent = v === 'OK' ? 'Tüm gözler dolu' : v === 'NOK' ? 'Eksik: ' + miss.join(', ') : 'Kararsız gözler: ' + f.filter(x => x.F === 'İNCELE').map(x => x.id + (x.why === 'renk' ? ' (renk)' : ' (var/yok)')).join(', ');
   return {v, miss, rev, f};
@@ -814,7 +864,27 @@ function colorStats() {
   for (const b of batch) { const r = rowResult(b); if (!r) continue; for (const x of r.f) { if (x.L === 'VAR' && x.G === 'VAR' && x.col && x.gcol) { cb++; if (x.col === x.gcol) ca++; } if (x.why === 'var/yok') rv++; if (x.why === 'renk') rc++; } }
   return {cb, ca, rv, rc};
 }
+function drawScatter() {
+  const pts = [];
+  for (const b of batch) { const e = parseExp(b.exp); if (!b.loc || !e || !b.loc.useRef) continue; const real = new Set(e);
+    for (const c of b.loc.cells) pts.push({x:c.rawScore * 100, y:c.dEdge * 100, empty:real.has(c.id), ok:real.has(c.id) !== c.present, t:`${b.im.name} · göz ${c.id}`}); }
+  $('scatterBox').hidden = !pts.length; if (!pts.length) return;
+  const L = 60, Rt = 20, T0 = 34, B = 50, W = 720 - L - Rt, H = 380 - T0 - B, y0 = -6, y1 = 32;
+  const X = v => L + Math.sqrt(Math.max(0, Math.min(100, v)) / 100) * W, Y = v => T0 + (1 - (Math.max(y0, Math.min(y1, v)) - y0) / (y1 - y0)) * H;
+  const ink = 'currentColor', T = S.cellThr, E = S.edgeThr;
+  let g = `<text x="${L}" y="20" font-size="15" font-weight="700" fill="${ink}">Karar uzayı: fark skoru (x1) ve kenar artışı (x2)</text>`;
+  g += `<rect x="${X(T)}" y="${T0}" width="${L + W - X(T)}" height="${H}" fill="#16a34a" opacity=".16"/><rect x="${X(2)}" y="${T0}" width="${X(T) - X(2)}" height="${Y(E) - T0}" fill="#16a34a" opacity=".16"/>`;
+  g += `<line x1="${X(T)}" x2="${X(T)}" y1="${T0}" y2="${T0 + H}" stroke="#16a34a" stroke-width="2" stroke-dasharray="5 4"/><line x1="${X(2)}" x2="${X(T)}" y1="${Y(E)}" y2="${Y(E)}" stroke="#16a34a" stroke-width="2" stroke-dasharray="5 4"/><line x1="${X(2)}" x2="${X(2)}" y1="${T0}" y2="${Y(E)}" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="3 4"/>`;
+  for (const v of [0, 2, 5, 10, 25, 50, 100]) g += `<line x1="${X(v)}" x2="${X(v)}" y1="${T0 + H}" y2="${T0 + H + 5}" stroke="${ink}"/><text x="${X(v)}" y="${T0 + H + 19}" font-size="12" text-anchor="middle" fill="${ink}">${v}</text>`;
+  for (const v of [0, 10, 20, 30]) g += `<line x1="${L - 5}" x2="${L}" y1="${Y(v)}" y2="${Y(v)}" stroke="${ink}"/><text x="${L - 8}" y="${Y(v) + 4}" font-size="12" text-anchor="end" fill="${ink}">${v}</text>`;
+  g += `<line x1="${L}" x2="${L + W}" y1="${T0 + H}" y2="${T0 + H}" stroke="${ink}" opacity=".5"/><line x1="${L}" x2="${L}" y1="${T0}" y2="${T0 + H}" stroke="${ink}" opacity=".5"/>`;
+  g += `<text x="${L + W / 2}" y="${T0 + H + 40}" font-size="13" text-anchor="middle" fill="${ink}">x1 · fark skoru (%) — karekök ölçek</text><text transform="translate(16 ${T0 + H / 2}) rotate(-90)" font-size="13" text-anchor="middle" fill="${ink}">x2 · kenar artışı (%)</text>`;
+  g += `<text x="${X(T) + 6}" y="${T0 + 16}" font-size="12" fill="#16a34a" font-weight="700">VAR: x1 ≥ ${T}%</text><text x="${X(2) + 4}" y="${T0 + 16}" font-size="12" fill="#16a34a" font-weight="700">VAR: x2 ≥ ${E}%</text><text x="${L + 6}" y="${T0 + H - 8}" font-size="12" fill="#dc2626" font-weight="700">YOK</text>`;
+  for (const p of pts.sort((a, b) => b.empty - a.empty)) g += `<circle cx="${X(p.x).toFixed(1)}" cy="${Y(p.y).toFixed(1)}" r="5" fill="${p.empty ? '#dc2626' : '#16a34a'}" fill-opacity=".75" stroke="${p.ok ? 'none' : ink}" stroke-width="2.5"><title>${esc(p.t)} · x1 ${p.x.toFixed(1)}% · x2 ${p.y.toFixed(1)}%</title></circle>`;
+  $('scatter').innerHTML = g;
+}
 function drawMetrics() {
+  drawScatter();
   const names = {loc:'Yerel görüntü işleme', gem:'Gemini', fin:'İki görüşlü son karar'};
   $('metrics').innerHTML = ['loc', 'gem', 'fin'].map(k => {
     const m = metricsFor(k); if (!m.ph) return '';
