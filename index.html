@@ -85,8 +85,8 @@ ol.how{margin:0;padding-left:20px;display:grid;gap:4px}
   <div>
    <ol class="how">
     <li>Kalıbın <b>boş</b> fotoğrafını referans olarak yükle.</li>
-    <li>Test fotoğrafını yükle, sonra gözlerin dış köşelerine sırayla tıkla: sol üst, sağ üst, sağ alt, sol alt.</li>
-    <li>Sistem beyaz kalıbı her fotoğrafta kendisi bulur (kesikli beyaz çerçeve). Köşeleri bir kez seçmen yeter; telefon biraz kaysa da gözler yeniden hizalanır.</li>
+    <li><b>Referans</b> fotoğrafında ("Referansı göster") ızgaranın 4 köşesine sırayla tıkla: 1. gözün sol üstü, 7. gözün sağ üstü, 14. gözün sağ altı, 8. gözün sol altı.</li>
+    <li>Test fotoğraflarının köşelerini seçme: sistem önce beyaz kalıbı bulur (kesikli çerçeve), sonra ızgarayı referansın göz yapısına oturtur. Elle çekim farkları böyle düzelir.</li>
     <li><b>Analiz et</b> ile yerel sonucu al. İstersen Gemini ile ikinci görüş iste.</li>
     <li>En altta toplu test ile 10+ fotoğrafın doğruluk tablosunu çıkar.</li>
    </ol>
@@ -94,6 +94,7 @@ ol.how{margin:0;padding-left:20px;display:grid;gap:4px}
     <label class="f" style="width:110px">Satır<input id="rows" type="number" min="1" max="6" value="2"></label>
     <label class="f" style="width:110px">Sütun<input id="cols" type="number" min="1" max="10" value="7"></label>
     <label class="row" style="gap:6px;align-self:end;min-height:44px"><input type="checkbox" id="colorCheck"> Renk uyuşmazlığında İNCELE</label>
+    <label class="row" style="gap:6px;align-self:end;min-height:44px"><input type="checkbox" id="autoReg"> Referansa göre otomatik hizala</label>
     <label class="f" style="flex:1 1 200px">Karar yöntemi
      <select id="mode"><option value="auto">Referans varsa fark, yoksa renk/koyuluk</option><option value="ref">Yalnızca referans farkı</option><option value="abs">Referanssız (renk + koyuluk)</option></select></label>
    </div>
@@ -103,9 +104,10 @@ ol.how{margin:0;padding-left:20px;display:grid;gap:4px}
     <label class="f" style="flex:1 1 220px">Gemini API anahtarı
      <input id="key" type="password" autocomplete="off" placeholder="AI Studio anahtarını yapıştır"></label>
     <label class="f" style="flex:1 1 180px">Model
-     <input id="model" list="models" value="gemini-3.8-flash"><datalist id="models"></datalist></label>
+     <select id="model"><option>gemini-3.8-flash</option><option>gemini-3.5-flash-lite</option><option>gemini-3.6-flash</option><option>gemini-3.1-flash-lite</option></select></label>
     <button class="btn" id="listModels" style="align-self:end">Modelleri listele</button>
    </div>
+   <p class="note">Listedeki modellerin ücretsiz katmanı var. <b>Pro</b> modellerin ücretsiz kotası 0'dır, onları seçme. Kota dolarsa diğer modele geç; her modelin kotası ayrıdır.</p>
    <p class="note">Anahtar yalnız bu sayfanın belleğinde tutulur. Dosyaya yazılmaz ve hiçbir yere kaydedilmez. Sayfayı yenileyince silinir.</p>
    <div class="sliders">
     <label>Piksel fark eşiği <output id="pixThrO"></output><input id="pixThr" type="range" min="10" max="120" value="40"></label>
@@ -191,6 +193,8 @@ table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 th{font-weight:600;color:var(--mute)}
 td.n{font-variant-numeric:tabular-nums}
+details{margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:32px}
+pre.raw{background:var(--screen);color:#cfe9d8;padding:12px;border-radius:8px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}
 </style>
 <section class="card" id="resCard" hidden>
  <h2>Sonuç <span id="resName"></span></h2>
@@ -199,6 +203,12 @@ td.n{font-variant-numeric:tabular-nums}
  <details>
   <summary>Göz göz ölçüm tablosu</summary>
   <div class="scroll"><table id="cellTable"></table></div>
+ </details>
+ <details id="gemBox" hidden>
+  <summary>Gemini isteği ve ham JSON cevabı</summary>
+  <p class="note" id="gemMeta"></p>
+  <h3 style="font-size:18px;margin:10px 0 4px">Gönderilen istem</h3><pre class="raw" id="gemPrompt"></pre>
+  <h3 style="font-size:18px;margin:10px 0 4px">Gelen cevap (JSON)</h3><pre class="raw" id="gemRaw"></pre>
  </details>
 </section>
 
@@ -219,6 +229,7 @@ td.n{font-variant-numeric:tabular-nums}
  <label class="file" id="batchDrop"><input id="batchFile" type="file" accept="image/*" multiple><span><b>Test fotoğraflarını seç</b> (birden çok)<br>Her satıra beklenen <b>boş</b> göz numaralarını yaz: örn. <b>3,7</b>. Boş göz yoksa <b>-</b> yaz.</span></label>
  <div class="row" style="margin-top:10px">
   <label class="row" style="gap:6px"><input type="checkbox" id="batchGem"> Gemini de çalışsın</label>
+  <label class="row" style="gap:6px"><input type="checkbox" id="batchGemRe"> Gemini cevaplarını yenile</label>
   <label class="f" style="width:150px">İstek arası (sn)<input id="delay" type="number" min="0" max="60" value="5"></label>
   <button class="btn p" id="runBatch" disabled>Toplu çalıştır</button>
   <button class="btn" id="copyMd" disabled>Rapor tablosunu kopyala</button>
@@ -244,8 +255,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const CELL = 120, EDGE_PIX = 90, MAXDIM = 1400;
 
 /* ---------- durum ---------- */
-const S = {colorCheck:true, rows:2, cols:7, pixThr:40, cellThr:7, edgeThr:5, roi:15, mode:'auto', model:'gemini-3.8-flash', delay:5};
-let corners = null, rel = null, refImg = null, testImg = null, viewImg = null, last = null, lastGem = null;
+const S = {autoReg:true, colorCheck:true, rows:2, cols:7, pixThr:40, cellThr:7, edgeThr:5, roi:15, mode:'auto', model:'gemini-3.8-flash', delay:5};
+let lastManual = null, corners = null, rel = null, refImg = null, testImg = null, viewImg = null, last = null, lastGem = null;
 const batch = [], log = [];
 try { Object.assign(S, JSON.parse(localStorage.getItem('gk-ayar') || '{}')); corners = JSON.parse(localStorage.getItem('gk-kose') || 'null'); rel = JSON.parse(localStorage.getItem('gk-rel') || 'null'); } catch (e) {}
 const save = () => { try { localStorage.setItem('gk-ayar', JSON.stringify(S)); localStorage.setItem('gk-kose', JSON.stringify(corners)); localStorage.setItem('gk-rel', JSON.stringify(rel)); } catch (e) {} };
@@ -263,6 +274,9 @@ for (const k of ['rows','cols','pixThr','cellThr','edgeThr','roi','mode','model'
   });
 }
 
+$('autoReg').checked = S.autoReg;
+$('autoReg').addEventListener('change', () => { S.autoReg = $('autoReg').checked; save(); for (const x of [refImg, testImg, ...batch.map(b => b.im)]) if (x && !x.manual) { x.regKey = null; x.corners = autoCorners(x); } if (testImg) runLocal(false); });
+if (!$('model').value) { $('model').selectedIndex = 0; S.model = $('model').value; }
 $('colorCheck').checked = S.colorCheck;
 $('colorCheck').addEventListener('change', () => { S.colorCheck = $('colorCheck').checked; save(); if (last) render(last, lastGem); drawBatch(); });
 
@@ -291,10 +305,58 @@ function autoCorners(im) {
   if (rel && im.tray) { const Hm = homography(UNIT, im.tray); return rel.map(c => apply(Hm, c[0], c[1])); }
   return ok4(corners) ? corners.map(c => c.slice()) : null;
 }
+/* ---------- referansa kayıt (image registration) ----------
+   Referansta elle seçilen göz ızgarası şablon olur. Her test fotoğrafında 4 köşe, düzeltilmiş görüntü referansın
+   duvar/göz yapısıyla en iyi örtüşene kadar kaydırılır: önce kaba öteleme taraması, sonra köşe köşe ince arama.
+   Gözlerdeki parçalar farklı olacağı için fark 40 gri düzeyinde kırpılır (dayanıklı maliyet). */
+function grayImg(im) {
+  if (im.gray) return im.gray;
+  const {width:w, height:h, data:d} = im.data, g = new Float32Array(w * h), t = new Float32Array(w * h), r = 2, n = 5;
+  for (let i = 0; i < w * h; i++) g[i] = .299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2];
+  for (let y = 0; y < h; y++) { let a = 0; for (let k = -r; k <= r; k++) a += g[y * w + Math.min(w - 1, Math.max(0, k))];
+    for (let x = 0; x < w; x++) { t[y * w + x] = a / n; a += g[y * w + Math.min(w - 1, x + r + 1)] - g[y * w + Math.max(0, x - r)]; } }
+  for (let x = 0; x < w; x++) { let a = 0; for (let k = -r; k <= r; k++) a += t[Math.min(h - 1, Math.max(0, k)) * w + x];
+    for (let y = 0; y < h; y++) { g[y * w + x] = a / n; a += t[Math.min(h - 1, y + r + 1) * w + x] - t[Math.max(0, y - r) * w + x]; } }
+  return im.gray = g;
+}
+function align(im, tpl, init) {
+  const W = S.cols * CELL, H = S.rows * CELL, gt = grayImg(tpl), tw = tpl.data.width, th = tpl.data.height;
+  const Ht = homography(rectPts(), tpl.corners.map(p => [p[0] * tw, p[1] * th]));
+  const U = [], V = [], G = [], st = 6, ex = .08;
+  for (let v = -H * ex; v <= H * (1 + ex); v += st) for (let u = -W * ex; u <= W * (1 + ex); u += st) {
+    const [x, y] = apply(Ht, u, v); if (x < 0 || y < 0 || x >= tw - 1 || y >= th - 1) continue; U.push(u); V.push(v); G.push(gt[(y | 0) * tw + (x | 0)]); }
+  const g = grayImg(im), w = im.data.width, h = im.data.height, n = U.length;
+  const med = a => { const q = Float32Array.from(a).sort(); return q[q.length >> 1] || 1; };
+  const sample = cc => { const Hm = homography(rectPts(), cc), o = new Float32Array(n); for (let i = 0; i < n; i++) { const [x, y] = apply(Hm, U[i], V[i]); o[i] = x < 0 || y < 0 || x >= w - 1 || y >= h - 1 ? -1 : g[(y | 0) * w + (x | 0)]; } return o; };
+  let c = init.map(p => [p[0] * w, p[1] * h]);
+  const gain = med(G) / med(sample(c).filter(v => v >= 0));
+  const cost = cc => { const q = sample(cc); let e = 0; for (let i = 0; i < n; i++) e += q[i] < 0 ? 40 : Math.min(40, Math.abs(q[i] * gain - G[i])); return e; };
+  let best = cost(c), bx = 0, by = 0;
+  const span = Math.round(Math.max(w, h) * .035), stp = Math.max(2, Math.round(span / 8));
+  for (let dy = -span; dy <= span; dy += stp) for (let dx = -span; dx <= span; dx += stp) { const e = cost(c.map(p => [p[0] + dx, p[1] + dy])); if (e < best) { best = e; bx = dx; by = dy; } }
+  c = c.map(p => [p[0] + bx, p[1] + by]);
+  for (let step = stp; step >= .5; step /= 2) { let imp = true, it = 0;
+    while (imp && it++ < 25) { imp = false;
+      for (let k = 0; k < 4; k++) for (let a = 0; a < 2; a++) for (const sg of [-1, 1]) { const cc = c.map(p => p.slice()); cc[k][a] += sg * step; const e = cost(cc); if (e < best) { best = e; c = cc; imp = true; } } } }
+  return {corners:c.map(p => [p[0] / w, p[1] / h]), err:best / n};
+}
+function tplFor(im) {
+  if (im === refImg) return lastManual && lastManual !== refImg && ok4(lastManual.corners) ? lastManual : null;
+  return refImg && ok4(refImg.corners) ? refImg : null;
+}
+function ensureAligned(im) {
+  if (!im || im.manual || !S.autoReg) return;
+  const tpl = tplFor(im); if (!tpl) return;
+  if (tpl === refImg) ensureAligned(refImg);
+  const key = tpl.name + JSON.stringify(tpl.corners) + S.rows + 'x' + S.cols;
+  if (im.regKey === key) return;
+  const t0 = performance.now(), r = align(im, tpl, autoCorners(im) || tpl.corners);
+  im.corners = r.corners; im.regErr = r.err; im.regMs = performance.now() - t0; im.regKey = key;
+}
 function learn(im) { // elle seçilen göz köşelerini kalıbın kendi koordinatlarına çevir
   corners = im.corners.map(c => c.slice());
   if (im.tray) { const Hm = homography(im.tray, UNIT); rel = im.corners.map(c => apply(Hm, c[0], c[1])); }
-  for (const x of [refImg, testImg, ...batch.map(b => b.im)]) if (x && x !== im && !x.manual) x.corners = autoCorners(x);
+  for (const x of [refImg, testImg, ...batch.map(b => b.im)]) if (x && x !== im && !x.manual) { x.corners = autoCorners(x); x.regKey = null; }
   save();
 }
 
@@ -369,7 +431,7 @@ function drawView() {
 function line(g, Hm, x0, y0, x1, y1) { g.beginPath(); for (let t = 0; t <= 20; t++) { const [x, y] = apply(Hm, x0 + (x1 - x0) * t / 20, y0 + (y1 - y0) * t / 20); t ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
 let drag = -1;
 const evPt = e => { const b = view.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; };
-const changed = () => { viewImg.manual = true; learn(viewImg); drawView(); if (testImg) runLocal(true); };
+const changed = () => { viewImg.manual = true; lastManual = viewImg; learn(viewImg); drawView(); if (testImg) runLocal(true); };
 view.addEventListener('pointerdown', e => {
   if (!viewImg) return;
   const p = evPt(e), c = viewImg.corners = viewImg.corners || [], b = view.getBoundingClientRect();
@@ -482,6 +544,7 @@ function analyze(im, ref) {
   const t0 = performance.now();
   const useRef = ref && S.mode !== 'abs';
   if (S.mode === 'ref' && !ref) throw new Error('"Yalnızca referans farkı" seçili ama referans yüklenmedi.');
+  if (ref) ensureAligned(ref); if (im !== ref) ensureAligned(im);
   const T = blur(rectify(im), 2), R = useRef ? blur(rectify(ref), 2) : null;
   const mT = bandMedian(T), gain = R ? bandMedian(R).map((v, c) => Math.min(1.6, Math.max(.6, v / mT[c]))) : [1, 1, 1];
   for (let i = 0; i < T.d.length; i += 4) for (let c = 0; c < 3; c++) T.d[i + c] = T.d[i + c] * gain[c];
@@ -511,7 +574,8 @@ function analyze(im, ref) {
     // --- tanıma eki: morfolojik kapama + delik doldurma (beyaz-beyaz düşük kontrastta parçanın çevresi halka gibi çıkar; içi doldurulur)
     const X0 = i * CELL + m0, Y0 = j * CELL + m0, rw = CELL - 2 * m0, rh = CELL - 2 * m0;
     const Lm = new Uint8Array(rw * rh); for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) Lm[y * rw + x] = mask[(Y0 + y) * T.w + X0 + x];
-    const Fm = fillHoles(morph(morph(Lm, rw, rh, 3, 1), rw, rh, 3, 0), rw, rh);
+    // gürültü halkası doldurulmasın: ham fark eşiğin yarısına ulaşmıyorsa doldurma yapılmaz
+    const Fm = hit / n * 100 >= S.cellThr * .5 ? fillHoles(morph(morph(Lm, rw, rh, 3, 1), rw, rh, 3, 0), rw, rh) : Lm;
     let fill = 0; const cnt = {}; let sr = 0, sgc = 0, sb = 0, rr = 0, rg = 0, rb = 0;
     for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) if (Fm[y * rw + x]) {
       fill++; const p = (Y0 + y) * T.w + X0 + x, o = p * 4; if (!mask[p]) mask[p] = 2;
@@ -529,7 +593,7 @@ function analyze(im, ref) {
     const contrast = fill && R ? Math.hypot(sr / fill - rr / fill, sgc / fill - rg / fill, sb / fill - rb / fill) : null;
     cells.push({rawScore, color: present ? color : '', rgb, contrast, low: present && contrast != null && contrast < 70, id:j * S.cols + i + 1, r:j, c:i, mean:sg / n, refMean:R ? sgR / n : null, edge, edgeR:R ? edgeR : null, sat:sat / n, score, present, conf, dx, dy, by:a ? 'fark' : bEdge ? 'kenar' : ''});
   }
-  return {name:im.name, cells, T, gT, eT, mask, useRef:!!R, gain, ms:performance.now() - t0, rows:S.rows, cols:S.cols};
+  return {name:im.name, reg:im.manual ? 'elle' : im.regKey ? `otomatik · ${im.regErr.toFixed(1)} · ${Math.round(im.regMs)} ms` : 'yok', cells, T, gT, eT, mask, useRef:!!R, gain, ms:performance.now() - t0, rows:S.rows, cols:S.cols};
 }
 
 /* ---------- Gemini ---------- */
@@ -558,7 +622,12 @@ async function gemini(im, ref) {
   const ms = performance.now() - t0;
   if (!res.ok) {
     const m = js.error?.message || res.statusText;
-    if (res.status === 429) throw new Error('Gemini hız/kota sınırı (429). Biraz bekleyip tekrar dene ya da istek arasını artır. ' + m);
+    if (res.status === 429) {
+      const wait = (m.match(/retry in ([\d.]+)s/) || [])[1];
+      if (/limit: 0/.test(m)) throw new Error(`"${S.model}" modelinin ücretsiz kotası yok (limit: 0). Listeden bir Flash ya da Flash-Lite modeli seç.`);
+      const e = new Error('Gemini hız/kota sınırı (429): ' + (/per day|PerDay/i.test(m) ? 'bu modelin günlük kotası doldu, listeden başka bir model seç.' : 'dakikalık sınır aşıldı' + (wait ? `, ${Math.ceil(+wait)} sn sonra tekrar dene.` : ', biraz bekle.')));
+      e.retry = wait && +wait < 90 && !/per day|PerDay/i.test(m) ? +wait : 0; throw e;
+    }
     if (res.status === 404) throw new Error('Model bulunamadı (404): ' + S.model + '. "Modelleri listele" ile geçerli bir model seç.');
     if (res.status === 400 || res.status === 403) throw new Error('Gemini isteği reddedildi (' + res.status + '). Anahtarı kontrol et. ' + m);
     throw new Error('Gemini hatası ' + res.status + ': ' + m);
@@ -568,7 +637,7 @@ async function gemini(im, ref) {
   try { data = JSON.parse(text.replace(/```json|```/g, '').trim()); }
   catch (e) { const m = text.match(/\{[\s\S]*\}/); if (!m) throw new Error('Gemini cevabı JSON değil: ' + text.slice(0, 160)); data = JSON.parse(m[0]); }
   const map = {}; for (const c of data.cells || []) map[c.id] = {present:!!c.present, item:c.item || '', color:normColor(c.color), conf:+c.confidence || 0};
-  return {map, ms, note:data.note || '', raw:text};
+  return {map, ms, note:data.note || '', raw:text, prompt, model:S.model, images:ref ? 2 : 1};
 }
 function fuse(loc, gem) {
   return loc.cells.map(c => {
@@ -614,9 +683,16 @@ function render(res, gem) {
     ['Dolu / toplam', f.filter(x => x.F === 'VAR').length + ' / ' + f.length],
     ['Yerel–Gemini uyumu', agree == null ? 'Gemini çalışmadı' : agree + ' / ' + f.length], ['Renk uyumu', both.length ? cAgree + ' / ' + both.length : '—'],
     ['Yerel süre', res.ms.toFixed(0) + ' ms'], ['Gemini süre', gem ? (gem.ms / 1000).toFixed(1) + ' s' : '—'],
-    ['Işık dengeleme (R,G,B)', res.gain.map(x => x.toFixed(2)).join(' · ')]
+    ['Işık dengeleme (R,G,B)', res.gain.map(x => x.toFixed(2)).join(' · ')], ['Hizalama (hata · süre)', res.reg]
   ].map(([a, b]) => `<div class="kpi"><span>${a}</span><b${String(b).length > 14 ? ' class="s"' : ''}>${esc(b)}</b></div>`).join('');
   $('resName').textContent = res.name;
+  $('gemBox').hidden = !gem;
+  if (gem) {
+    $('gemMeta').textContent = `Model: ${gem.model} · Gönderilen görüntü: ${gem.images === 2 ? 'referans + test' : 'yalnızca test'} (perspektifi düzeltilmiş, göz numaralı) · Süre: ${(gem.ms / 1000).toFixed(1)} s`;
+    $('gemPrompt').textContent = gem.prompt;
+    let t = gem.raw; try { t = JSON.stringify(JSON.parse(gem.raw.replace(/```json|```/g, '').trim()), null, 2); } catch (e) {}
+    $('gemRaw').textContent = t;
+  }
   $('cellTable').innerHTML = '<tr><th>Göz</th><th>Ort. gri</th><th>Ref. gri</th><th>Kenar %</th><th>Ref. kenar %</th><th>Kayma (px)</th><th>Ham fark</th><th>Doluluk (doldurulmuş)</th><th>Neden</th><th>Yerel</th><th>Renk</th><th>Kontrast</th><th>Gemini</th><th>G. renk</th><th>Nesne</th><th>Son</th></tr>' +
     res.cells.map((c, k) => `<tr><td>${c.id}</td><td class="n">${c.mean.toFixed(0)}</td><td class="n">${c.refMean == null ? '—' : c.refMean.toFixed(0)}</td><td class="n">${(c.edge * 100).toFixed(1)}</td><td class="n">${c.edgeR == null ? '—' : (c.edgeR * 100).toFixed(1)}</td><td class="n">${res.useRef ? c.dx + ', ' + c.dy : '—'}</td><td class="n">${(c.rawScore * 100).toFixed(1)}%</td><td class="n">${(c.score * 100).toFixed(1)}%</td><td>${c.by || '—'}</td><td>${f[k].L} (${Math.round(c.conf * 100)}%)</td><td>${c.color || '—'}</td><td class="n">${c.contrast == null || !c.present ? '—' : c.contrast.toFixed(0)}</td><td>${f[k].G || '—'}</td><td>${f[k].gcol || '—'}</td><td>${esc(f[k].item) || '—'}</td><td><b>${f[k].F}</b></td></tr>`).join('');
   const lamp = $('lamp'); lamp.dataset.s = v; $('lampTxt').textContent = v;
@@ -628,7 +704,7 @@ function render(res, gem) {
 function runLocal(addLog) {
   if (!testImg) return;
   try {
-    last = analyze(testImg, refImg);
+    last = analyze(testImg, refImg); if (viewImg) drawView();
     const out = render(last, lastGem);
     msg('runMsg', ok4(testImg.corners) || ok4(corners) ? '' : 'Köşe seçilmedi: görüntünün %4 içi kullanıldı. Doğru sonuç için 4 köşeyi seç.');
     if (addLog) addEntry(testImg.name, out, last, lastGem);
@@ -648,8 +724,8 @@ $('listModels').addEventListener('click', async () => {
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {headers:{'x-goog-api-key':key}});
     const js = await r.json(); if (!r.ok) throw new Error(js.error?.message || r.status);
     const names = (js.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/.test(m.name)).map(m => m.name.replace('models/', ''));
-    $('models').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
-    msg('setupMsg', names.length + ' model bulundu. Model kutusuna tıklayıp seçebilirsin: ' + names.filter(n => /flash/.test(n)).slice(0, 6).join(', '));
+    const free = ['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-3.6-flash','gemini-3.1-flash-lite'], sel = $('model'), cur = sel.value; sel.innerHTML = [...free.filter(n => names.includes(n)), ...names.filter(n => !free.includes(n))].map(n => `<option value="${esc(n)}">${esc(n)}${free.includes(n) ? ' (ücretsiz)' : /pro/.test(n) ? ' (ücretli)' : ''}</option>`).join(''); sel.value = names.includes(cur) ? cur : sel.options[0].value; S.model = sel.value; save();
+    msg('setupMsg', names.length + ' model bu anahtarla erişilebilir. Ücretsiz olanlar listenin başında.');
   } catch (e) { msg('setupMsg', 'Model listesi alınamadı: ' + e.message, true); }
 });
 
@@ -710,7 +786,7 @@ $('runBatch').addEventListener('click', async () => {
     for (let i = 0; i < batch.length; i++) {
       msg('batchMsg', `${i + 1} / ${batch.length} işleniyor…`);
       const b = batch[i]; b.loc = analyze(b.im, refImg);
-      if (useG) { try { if (i) await sleep(S.delay * 1000); b.gem = await gemini(b.im, refImg && S.mode !== 'abs' ? refImg : null); } catch (e) { msg('batchMsg', `${i + 1}. fotoğrafta Gemini: ${e.message}`, true); b.gem = null; } }
+      if (useG && (!b.gem || $('batchGemRe').checked)) { try { if (i) await sleep(S.delay * 1000); try { b.gem = await gemini(b.im, refImg && S.mode !== 'abs' ? refImg : null); } catch (e) { if (!e.retry) throw e; msg('batchMsg', `${i + 1}. fotoğraf: dakikalık sınır, ${Math.ceil(e.retry)} sn bekleniyor…`); await sleep(e.retry * 1000 + 1000); b.gem = await gemini(b.im, refImg && S.mode !== 'abs' ? refImg : null); } } catch (e) { msg('batchMsg', `${i + 1}. fotoğrafta Gemini: ${e.message}`, true); b.gem = null; } }
       addEntry(b.im.name, rowResult(b), b.loc, b.gem); drawBatch();
     }
     if (!$('batchMsg').classList.contains('err')) msg('batchMsg', 'Bitti. Doğru mu sütunu için beklenen boş gözleri doldurmayı unutma.');
