@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Göz kontrol istasyonu</title>
+<meta name="claude:search" content="Tarayıcıda çalışan bir varlık–yokluk kontrol istasyonu: buz kalıbı gibi bölmeli bir tepsinin fotoğrafı yüklenir, gözler perspektif düzeltmeyle ayrılır ve her gözde parça olup olmadığı parlaklık, kenar ve referans farkıyla bulunur. Gemini API ikinci görüş verir, toplu testte karışıklık matrisi çıkar. Endüstriyel operatör paneli görünümünde.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#dcdfdb,#111416);--panel:light-dark(#f3f4f1,#1a1e21);--line:light-dark(#b9beb8,#2e3439);
+--ink:light-dark(#15181a,#e6e9ea);--mute:light-dark(#555d61,#9aa3a8);
+--screen:#14191c;--sink:#cfe9d8;--blue:#0a5cff;--ok:#16a34a;--nok:#dc2626;--warn:#f2b705}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+.scroll{overflow-x:auto}
+button,input,select{font:inherit;font-size:16px}
+canvas{display:block;max-width:100%}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--screen);color:#e6ece8;border-bottom:6px solid var(--blue)}
+.top .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center;padding-block:20px}
+.top h1{font-size:clamp(32px,5vw,48px)}
+.top p{margin:6px 0 0;color:#9fb0a8}
+.lamp{display:flex;align-items:center;gap:14px;background:#0c0f11;border:1px solid #2c3438;border-radius:14px;padding:12px 18px}
+.lamp i{width:46px;height:46px;border-radius:50%;background:#39424a;box-shadow:inset 0 -6px 10px rgba(0,0,0,.45)}
+.lamp b{font:700 34px/1 "Barlow Condensed",sans-serif;letter-spacing:.02em}
+.lamp small{display:block;color:#9fb0a8;font-size:13px}
+.lamp[data-s=OK] i{background:var(--ok);box-shadow:0 0 24px var(--ok)}
+.lamp[data-s=NOK] i{background:var(--nok);box-shadow:0 0 24px var(--nok)}
+.lamp[data-s=İNCELE] i{background:var(--warn);box-shadow:0 0 24px var(--warn)}
+@media(max-width:640px){.top .wrap{grid-template-columns:1fr}}
+</style>
+<header class="top">
+ <div class="wrap">
+  <div>
+   <h1>Göz kontrol istasyonu</h1>
+   <p>MAK4451 · Ödev 5 · Senaryo C — varlık / yokluk. Bölmeli kalıpta eksik parçayı bulur.</p>
+  </div>
+  <div class="lamp" id="lamp" data-s="-"><i></i><div><b id="lampTxt">BEKLİYOR</b><small id="lampSub">Fotoğraf yüklenmedi</small></div></div>
+ </div>
+</header>
+
+<style>
+main{padding-block:20px 48px;display:grid;gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card h2{font-size:26px;margin-bottom:10px;display:flex;gap:10px;align-items:baseline}
+.card h2 span{font:600 15px/1 Barlow,sans-serif;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+@media(max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
+label.f{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+label.f input,label.f select{color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:44px}
+input[type=range]{accent-color:var(--blue);min-height:28px}
+.btn{min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;font-weight:600}
+.btn.p{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.file{display:grid;place-items:center;min-height:84px;border:2px dashed var(--line);border-radius:10px;padding:12px;text-align:center;color:var(--mute);cursor:pointer}
+.file.drag{border-color:var(--blue);color:var(--ink)}
+.file input{display:none}
+.note{font-size:14px;color:var(--mute);margin:8px 0 0}
+.msg{font-size:14px;padding:8px 12px;border-radius:8px;background:var(--bg);margin-top:10px}
+.msg.err{background:#fde2e2;color:#7a1010}
+.msg:empty{display:none}
+ol.how{margin:0;padding-left:20px;display:grid;gap:4px}
+.sliders{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px}
+.sliders label{display:grid;gap:2px;font-size:14px;color:var(--mute)}
+.sliders output{color:var(--ink);font-weight:700}
+</style>
+<main class="wrap">
+
+<section class="card">
+ <h2>Kurulum <span>bir kez ayarla</span></h2>
+ <div class="grid2">
+  <div>
+   <ol class="how">
+    <li>Kalıbın <b>boş</b> fotoğrafını referans olarak yükle.</li>
+    <li>Test fotoğrafını yükle, sonra gözlerin dış köşelerine sırayla tıkla: sol üst, sağ üst, sağ alt, sol alt.</li>
+    <li>Sistem beyaz kalıbı her fotoğrafta kendisi bulur (kesikli beyaz çerçeve). Köşeleri bir kez seçmen yeter; telefon biraz kaysa da gözler yeniden hizalanır.</li>
+    <li><b>Analiz et</b> ile yerel sonucu al. İstersen Gemini ile ikinci görüş iste.</li>
+    <li>En altta toplu test ile 10+ fotoğrafın doğruluk tablosunu çıkar.</li>
+   </ol>
+   <div class="row" style="margin-top:14px">
+    <label class="f" style="width:110px">Satır<input id="rows" type="number" min="1" max="6" value="2"></label>
+    <label class="f" style="width:110px">Sütun<input id="cols" type="number" min="1" max="10" value="7"></label>
+    <label class="row" style="gap:6px;align-self:end;min-height:44px"><input type="checkbox" id="colorCheck"> Renk uyuşmazlığında İNCELE</label>
+    <label class="f" style="flex:1 1 200px">Karar yöntemi
+     <select id="mode"><option value="auto">Referans varsa fark, yoksa renk/koyuluk</option><option value="ref">Yalnızca referans farkı</option><option value="abs">Referanssız (renk + koyuluk)</option></select></label>
+   </div>
+  </div>
+  <div>
+   <div class="row">
+    <label class="f" style="flex:1 1 220px">Gemini API anahtarı
+     <input id="key" type="password" autocomplete="off" placeholder="AI Studio anahtarını yapıştır"></label>
+    <label class="f" style="flex:1 1 180px">Model
+     <input id="model" list="models" value="gemini-3.8-flash"><datalist id="models"></datalist></label>
+    <button class="btn" id="listModels" style="align-self:end">Modelleri listele</button>
+   </div>
+   <p class="note">Anahtar yalnız bu sayfanın belleğinde tutulur. Dosyaya yazılmaz ve hiçbir yere kaydedilmez. Sayfayı yenileyince silinir.</p>
+   <div class="sliders">
+    <label>Piksel fark eşiği <output id="pixThrO"></output><input id="pixThr" type="range" min="10" max="120" value="40"></label>
+    <label>Göz doluluk eşiği (%) <output id="cellThrO"></output><input id="cellThr" type="range" min="1" max="40" value="7"></label>
+    <label>Kenar artışı eşiği (%) <output id="edgeThrO"></output><input id="edgeThr" type="range" min="1" max="30" value="5"></label>
+    <label>Göz kenar payı (%) <output id="roiO"></output><input id="roi" type="range" min="5" max="30" value="15"></label>
+   </div>
+  </div>
+ </div>
+ <div class="msg" id="setupMsg"></div>
+</section>
+
+<style>
+.station{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:18px}
+@media(max-width:860px){.station{grid-template-columns:minmax(0,1fr)}}
+.ref canvas{border-radius:8px;border:1px solid var(--line);margin-top:10px;width:100%}
+.viewer{position:relative;background:var(--screen);border-radius:10px;padding:8px;min-height:200px;display:grid;place-items:center}
+.viewer canvas{touch-action:none;cursor:crosshair;border-radius:6px}
+.viewer .empty{color:#8a9a92;padding:40px;text-align:center}
+.step{font-size:14px;color:var(--mute);margin:0 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+<section class="card">
+ <h2>İstasyon <span>referans + test</span></h2>
+ <div class="station">
+  <div class="ref">
+   <label class="file" id="refDrop"><input id="refFile" type="file" accept="image/*"><span><b>1 · Referans</b><br>Boş kalıp fotoğrafı</span></label>
+   <canvas id="refThumb" width="10" height="10" hidden></canvas>
+   <p class="note" id="refInfo">Referans yok. Yöntem renk/koyuluğa göre karar verir.</p>
+   <label class="file" id="testDrop" style="margin-top:14px"><input id="testFile" type="file" accept="image/*"><span><b>2 · Test</b><br>Kontrol edilecek fotoğraf</span></label>
+  </div>
+  <div>
+   <div class="row" style="justify-content:flex-end;margin-bottom:8px">
+    <div class="row">
+     <button class="btn" id="showRef" disabled>Referansı göster</button>
+     <button class="btn" id="showTest" disabled>Testi göster</button>
+     <button class="btn" id="autoAlign">Otomatik hizala</button>
+     <button class="btn" id="resetCorners">Köşeleri sıfırla</button>
+     <button class="btn p" id="analyze" disabled>Analiz et</button>
+     <button class="btn" id="askGemini" disabled>Gemini ikinci görüş</button>
+    </div>
+   </div>
+   <p class="step" id="cornerStep">Köşe seçimi: fotoğraf bekleniyor</p>
+   <div class="viewer" id="viewer"><div class="empty" id="viewerEmpty">Test ya da referans fotoğrafı yükleyince burada görünür.<br>Köşeleri buradan seçeceksin.</div><canvas id="view" hidden></canvas></div>
+   <div class="msg" id="runMsg"></div>
+  </div>
+ </div>
+</section>
+
+<style>
+.pipe{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.pipe figure{margin:0;background:var(--screen);border-radius:8px;padding:6px;color:#c9d6cf}
+.pipe canvas{width:100%;border-radius:4px;image-rendering:auto}
+.pipe figcaption{font-size:13px;padding:6px 4px 2px}
+</style>
+<section class="card" id="pipeCard" hidden>
+ <h2>İşlem hattı <span>ön işlemeden karara</span></h2>
+ <div class="pipe">
+  <figure><canvas id="cRect"></canvas><figcaption>1 · Perspektif düzeltme + ışık dengeleme</figcaption></figure>
+  <figure><canvas id="cGray"></canvas><figcaption>2 · Gri tonlama</figcaption></figure>
+  <figure><canvas id="cEdge"></canvas><figcaption>3 · Kenar haritası (Sobel)</figcaption></figure>
+  <figure><canvas id="cDiff"></canvas><figcaption id="diffCap">4 · Fark maskesi: kırmızı = fark, turuncu = doldurulan bölge</figcaption></figure>
+  <figure style="grid-column:1/-1"><canvas id="cHeat"></canvas><figcaption>5 · Göz bölgeleri ve doluluk skoru</figcaption></figure>
+ </div>
+</section>
+
+<style>
+.tiles{display:grid;gap:8px}
+.tile{border-radius:10px;padding:10px;background:var(--bg);border:2px solid var(--line);display:grid;gap:2px;font-size:13px;min-width:92px}
+.tile b{font:700 24px/1 "Barlow Condensed",sans-serif}
+.tile .sw{display:inline-block;width:11px;height:11px;border-radius:3px;border:1px solid #0006;margin-right:4px;vertical-align:-1px}
+.tile em{font-style:normal;color:light-dark(#8a6a00,var(--warn))}
+.tile .why{font-weight:700}
+.tile .st{font:700 18px/1.1 "Barlow Condensed",sans-serif}
+.tile[data-f=VAR]{border-color:var(--ok)}.tile[data-f=VAR] .st{color:var(--ok)}
+.tile[data-f=YOK]{border-color:var(--nok);background:light-dark(#fde8e8,#3a1717)}.tile[data-f=YOK] .st{color:var(--nok)}
+.tile[data-f=İNCELE]{border-color:var(--warn);background:light-dark(#fff6d6,#3a3112)}.tile[data-f=İNCELE] .st{color:light-dark(#8a6a00,var(--warn))}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.kpi{background:var(--bg);border-radius:10px;padding:10px 12px}
+.kpi b{display:block;font:700 30px/1.1 "Barlow Condensed",sans-serif}
+.kpi b.s{font-size:20px}
+.kpi span{font-size:13px;color:var(--mute)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:600;color:var(--mute)}
+td.n{font-variant-numeric:tabular-nums}
+</style>
+<section class="card" id="resCard" hidden>
+ <h2>Sonuç <span id="resName"></span></h2>
+ <div class="scroll"><div class="tiles" id="tiles"></div></div>
+ <div class="kpis" id="kpis"></div>
+ <details>
+  <summary>Göz göz ölçüm tablosu</summary>
+  <div class="scroll"><table id="cellTable"></table></div>
+ </details>
+</section>
+
+<style>
+.bt td input{width:110px;min-height:40px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.bt canvas{width:84px;border-radius:4px}
+.ok{color:var(--ok);font-weight:700}.bad{color:var(--nok);font-weight:700}.rev{color:light-dark(#8a6a00,var(--warn));font-weight:700}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:14px}
+.mbox{background:var(--bg);border-radius:10px;padding:12px}
+.mbox h3{font-size:20px;margin-bottom:6px}
+.cm{display:grid;grid-template-columns:auto 1fr 1fr;gap:4px;font-size:13px;margin:8px 0}
+.cm div{padding:6px;border-radius:6px;background:var(--panel);text-align:center}
+.cm .h{background:none;color:var(--mute)}
+.cm .fn{outline:2px solid var(--nok)}
+</style>
+<section class="card">
+ <h2>Toplu test <span>doğruluk tablosu için</span></h2>
+ <label class="file" id="batchDrop"><input id="batchFile" type="file" accept="image/*" multiple><span><b>Test fotoğraflarını seç</b> (birden çok)<br>Her satıra beklenen <b>boş</b> göz numaralarını yaz: örn. <b>3,7</b>. Boş göz yoksa <b>-</b> yaz.</span></label>
+ <div class="row" style="margin-top:10px">
+  <label class="row" style="gap:6px"><input type="checkbox" id="batchGem"> Gemini de çalışsın</label>
+  <label class="f" style="width:150px">İstek arası (sn)<input id="delay" type="number" min="0" max="60" value="5"></label>
+  <button class="btn p" id="runBatch" disabled>Toplu çalıştır</button>
+  <button class="btn" id="copyMd" disabled>Rapor tablosunu kopyala</button>
+  <button class="btn" id="dlCsv" disabled>CSV indir</button>
+ </div>
+ <div class="msg" id="batchMsg"></div>
+ <div class="scroll"><table class="bt" id="batchTable"></table></div>
+ <div class="metrics" id="metrics"></div>
+</section>
+
+<section class="card">
+ <h2>Kayıt <span>izlenebilirlik</span></h2>
+ <div class="row"><button class="btn" id="copyLog">Kaydı JSON olarak kopyala</button><button class="btn" id="dlLog">JSON indir</button></div>
+ <div class="scroll"><table id="logTable"></table></div>
+</section>
+
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CELL = 120, EDGE_PIX = 90, MAXDIM = 1400;
+
+/* ---------- durum ---------- */
+const S = {colorCheck:true, rows:2, cols:7, pixThr:40, cellThr:7, edgeThr:5, roi:15, mode:'auto', model:'gemini-3.8-flash', delay:5};
+let corners = null, rel = null, refImg = null, testImg = null, viewImg = null, last = null, lastGem = null;
+const batch = [], log = [];
+try { Object.assign(S, JSON.parse(localStorage.getItem('gk-ayar') || '{}')); corners = JSON.parse(localStorage.getItem('gk-kose') || 'null'); rel = JSON.parse(localStorage.getItem('gk-rel') || 'null'); } catch (e) {}
+const save = () => { try { localStorage.setItem('gk-ayar', JSON.stringify(S)); localStorage.setItem('gk-kose', JSON.stringify(corners)); localStorage.setItem('gk-rel', JSON.stringify(rel)); } catch (e) {} };
+
+/* ---------- ayarlar ---------- */
+for (const k of ['rows','cols','pixThr','cellThr','edgeThr','roi','mode','model','delay']) {
+  const el = $(k); el.value = S[k];
+  const out = $(k + 'O'); if (out) out.textContent = el.value;
+  el.addEventListener('input', () => {
+    S[k] = el.type === 'number' || el.type === 'range' ? +el.value : el.value;
+    if (out) out.textContent = el.value;
+    save();
+    if (['rows','cols'].includes(k)) drawView();
+    if (last && ['pixThr','cellThr','edgeThr','roi','mode'].includes(k)) runLocal(false);
+  });
+}
+
+$('colorCheck').checked = S.colorCheck;
+$('colorCheck').addEventListener('change', () => { S.colorCheck = $('colorCheck').checked; save(); if (last) render(last, lastGem); drawBatch(); });
+
+/* ---------- kalıbı otomatik bulma (yazılımla fikstür) ---------- */
+// Beyaz, doygunluğu düşük piksellerin en büyük bağlantılı bileşeni = kalıp. Köşeler köşegen uç noktalarından bulunur.
+function detectTray(im) {
+  const sw = im.data.width, sh = im.data.height, k = Math.max(1, Math.round(sw / 320)), w = Math.floor(sw / k), h = Math.floor(sh / k), d = im.data.data;
+  const m = new Uint8Array(w * h), lab = new Int32Array(w * h), st = new Int32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = (y * k * sw + x * k) * 4, mx = Math.max(d[o], d[o + 1], d[o + 2]), mn = Math.min(d[o], d[o + 1], d[o + 2]); if (mx > 140 && mx - mn < .14 * mx) m[y * w + x] = 1; }
+  let best = 0, bestId = 0, id = 0;
+  for (let i = 0; i < w * h; i++) if (m[i] && !lab[i]) {
+    id++; let n = 0, sp = 0; st[sp++] = i; lab[i] = id;
+    while (sp) { const q = st[--sp], x = q % w; n++;
+      for (const r of [x > 0 ? q - 1 : -1, x < w - 1 ? q + 1 : -1, q - w, q + w]) if (r >= 0 && r < w * h && m[r] && !lab[r]) { lab[r] = id; st[sp++] = r; } }
+    if (n > best) { best = n; bestId = id; }
+  }
+  if (best < w * h * .03) return null;
+  let tl = [0, 0, 1e9], tr = [0, 0, -1e9], br = [0, 0, -1e9], bl = [0, 0, 1e9];
+  for (let i = 0; i < w * h; i++) if (lab[i] === bestId) { const x = i % w, y = (i / w) | 0, a = x + y, b = x - y;
+    if (a < tl[2]) tl = [x, y, a]; if (a > br[2]) br = [x, y, a]; if (b > tr[2]) tr = [x, y, b]; if (b < bl[2]) bl = [x, y, b]; }
+  return [tl, tr, br, bl].map(q => [(q[0] + .5) * k / sw, (q[1] + .5) * k / sh]);
+}
+const UNIT = [[0, 0], [1, 0], [1, 1], [0, 1]];
+const ok4 = c => c && c.length === 4;
+function autoCorners(im) {
+  if (rel && im.tray) { const Hm = homography(UNIT, im.tray); return rel.map(c => apply(Hm, c[0], c[1])); }
+  return ok4(corners) ? corners.map(c => c.slice()) : null;
+}
+function learn(im) { // elle seçilen göz köşelerini kalıbın kendi koordinatlarına çevir
+  corners = im.corners.map(c => c.slice());
+  if (im.tray) { const Hm = homography(im.tray, UNIT); rel = im.corners.map(c => apply(Hm, c[0], c[1])); }
+  for (const x of [refImg, testImg, ...batch.map(b => b.im)]) if (x && x !== im && !x.manual) x.corners = autoCorners(x);
+  save();
+}
+
+/* ---------- dosya yükleme ---------- */
+function loadImage(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const sc = Math.min(1, MAXDIM / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(im.naturalWidth * sc); c.height = Math.round(im.naturalHeight * sc);
+      const g = c.getContext('2d', {willReadFrequently:true}); g.drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      const o = {name:file.name, canvas:c, data:g.getImageData(0, 0, c.width, c.height), manual:false};
+      o.tray = detectTray(o); o.corners = autoCorners(o);
+      res(o);
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error(file.name + ' açılamadı. Telefon HEIC kaydediyorsa JPEG olarak gönder.')); };
+    im.src = url;
+  });
+}
+function dropZone(zone, input, fn) {
+  input.addEventListener('change', () => input.files.length && fn([...input.files]));
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag'));
+  zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('drag'); const f = [...e.dataTransfer.files].filter(f => f.type.startsWith('image')); f.length && fn(f); });
+}
+const msg = (id, t, err) => { const m = $(id); m.textContent = t || ''; m.classList.toggle('err', !!err); };
+
+dropZone($('refDrop'), $('refFile'), async f => {
+  try {
+    refImg = await loadImage(f[0]);
+    const t = $('refThumb'); t.hidden = false; t.width = 240; t.height = Math.round(240 * refImg.canvas.height / refImg.canvas.width);
+    t.getContext('2d').drawImage(refImg.canvas, 0, 0, t.width, t.height);
+    $('refInfo').textContent = 'Referans: ' + refImg.name + '. Boş gözler buna göre karşılaştırılır.' + (refImg.tray ? '' : ' Kalıp otomatik bulunamadı; "Referansı göster" ile köşeleri elle seç.');
+    $('showRef').disabled = false;
+    if (!testImg) setView(refImg);
+    if (last) runLocal(false);
+  } catch (e) { msg('runMsg', e.message, true); }
+});
+dropZone($('testDrop'), $('testFile'), async f => {
+  try { testImg = await loadImage(f[0]); lastGem = null; setView(testImg); $('analyze').disabled = false; $('askGemini').disabled = false; $('showTest').disabled = false; runLocal(true); }
+  catch (e) { msg('runMsg', e.message, true); }
+});
+
+/* ---------- köşe seçimi ---------- */
+const view = $('view');
+function setView(im) { viewImg = im; $('viewerEmpty').hidden = true; view.hidden = false; view.width = im.canvas.width; view.height = im.canvas.height; drawView(); }
+const cornerNames = ['sol üst', 'sağ üst', 'sağ alt', 'sol alt'];
+function drawView() {
+  if (!viewImg) return;
+  const g = view.getContext('2d'), W = view.width, H = view.height, r = Math.max(6, W / 160);
+  g.drawImage(viewImg.canvas, 0, 0);
+  const who = viewImg === refImg ? 'Referans' : 'Test';
+  const pts = (viewImg.corners || []).map(p => [p[0] * W, p[1] * H]);
+  $('cornerStep').textContent = who + ' · ' + (pts.length < 4 ? 'köşe seçimi: ' + cornerNames[pts.length] + ' köşesine tıkla (' + pts.length + '/4)' : viewImg.manual ? 'köşeler elle seçildi. Sürükleyerek düzeltebilirsin.' : viewImg.tray && rel ? 'köşeler otomatik: kalıp algılandı ve hizalandı.' : 'köşeler önceki fotoğraftan alındı. Gerekirse sürükle.');
+  g.lineWidth = Math.max(2, W / 400);
+  if (viewImg.tray) { g.setLineDash([8, 6]); g.strokeStyle = 'rgba(255,255,255,.9)'; g.beginPath(); viewImg.tray.forEach((p, i) => i ? g.lineTo(p[0] * W, p[1] * H) : g.moveTo(p[0] * W, p[1] * H)); g.closePath(); g.stroke(); g.setLineDash([]); }
+  if (pts.length === 4) {
+    const Hm = homography(rectPts(), pts);
+    g.strokeStyle = 'rgba(10,92,255,.95)';
+    for (let i = 0; i <= S.cols; i++) line(g, Hm, i * CELL, 0, i * CELL, S.rows * CELL);
+    for (let j = 0; j <= S.rows; j++) line(g, Hm, 0, j * CELL, S.cols * CELL, j * CELL);
+    g.fillStyle = '#fff'; g.font = `700 ${Math.round(W / 45)}px Barlow, sans-serif`;
+    for (let j = 0; j < S.rows; j++) for (let i = 0; i < S.cols; i++) {
+      const [x, y] = apply(Hm, i * CELL + 14, j * CELL + 30);
+      g.strokeStyle = '#000'; g.strokeText(j * S.cols + i + 1, x, y); g.fillText(j * S.cols + i + 1, x, y);
+    }
+  }
+  pts.forEach((p, i) => { g.fillStyle = '#f2b705'; g.beginPath(); g.arc(p[0], p[1], r, 0, 7); g.fill(); g.fillStyle = '#000'; g.font = `700 ${r * 1.5}px Barlow`; g.fillText(i + 1, p[0] - r / 2, p[1] + r / 2); });
+}
+function line(g, Hm, x0, y0, x1, y1) { g.beginPath(); for (let t = 0; t <= 20; t++) { const [x, y] = apply(Hm, x0 + (x1 - x0) * t / 20, y0 + (y1 - y0) * t / 20); t ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
+let drag = -1;
+const evPt = e => { const b = view.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; };
+const changed = () => { viewImg.manual = true; learn(viewImg); drawView(); if (testImg) runLocal(true); };
+view.addEventListener('pointerdown', e => {
+  if (!viewImg) return;
+  const p = evPt(e), c = viewImg.corners = viewImg.corners || [], b = view.getBoundingClientRect();
+  const near = c.findIndex(q => Math.hypot((q[0] - p[0]) * b.width, (q[1] - p[1]) * b.height) < 22);
+  if (near >= 0) { drag = near; view.setPointerCapture(e.pointerId); }
+  else if (c.length < 4) { c.push(p); if (c.length === 4) changed(); else drawView(); }
+});
+view.addEventListener('pointermove', e => { if (drag < 0) return; viewImg.corners[drag] = evPt(e); drawView(); });
+view.addEventListener('pointerup', () => { if (drag >= 0) { drag = -1; changed(); } });
+$('resetCorners').addEventListener('click', () => { if (!viewImg) return; viewImg.corners = []; viewImg.manual = true; drawView(); });
+$('autoAlign').addEventListener('click', () => {
+  if (!viewImg) return;
+  if (!viewImg.tray) return msg('runMsg', 'Bu fotoğrafta kalıp otomatik bulunamadı. Arka plan ile kalıp arasındaki kontrastı artır ya da köşeleri elle seç.', true);
+  if (!rel) return msg('runMsg', 'Otomatik hizalama için önce bir fotoğrafta 4 köşeyi elle seç; sistem kalıba göre konumu öğrenir.', true);
+  viewImg.manual = false; viewImg.corners = autoCorners(viewImg); drawView(); if (testImg) runLocal(true);
+});
+$('showRef').addEventListener('click', () => refImg && setView(refImg));
+$('showTest').addEventListener('click', () => testImg && setView(testImg));
+
+/* ---------- homografi ---------- */
+const rectPts = () => [[0, 0], [S.cols * CELL, 0], [S.cols * CELL, S.rows * CELL], [0, S.rows * CELL]];
+function homography(src, dst) {
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i], [X, Y] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -x * X, -y * X]); b.push(X);
+    A.push([0, 0, 0, x, y, 1, -x * Y, -y * Y]); b.push(Y);
+  }
+  for (let c = 0; c < 8; c++) {
+    let p = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; }
+  }
+  return b.map((v, i) => v / A[i][i]);
+}
+function apply(h, x, y) { const w = h[6] * x + h[7] * y + 1; return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w]; }
+function getCorners(im) { return ok4(im.corners) ? im.corners : ok4(corners) ? corners : [[.04, .04], [.96, .04], [.96, .96], [.04, .96]]; }
+function rectify(im) {
+  const W = S.cols * CELL, H = S.rows * CELL, sw = im.data.width, sh = im.data.height, s = im.data.data;
+  const Hm = homography(rectPts(), getCorners(im).map(p => [p[0] * sw, p[1] * sh]));
+  const out = new Uint8ClampedArray(W * H * 4);
+  for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) {
+    let [x, y] = apply(Hm, u + .5, v + .5); x = Math.min(sw - 1.001, Math.max(0, x - .5)); y = Math.min(sh - 1.001, Math.max(0, y - .5));
+    const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, o = (v * W + u) * 4;
+    const i00 = (y0 * sw + x0) * 4, i10 = i00 + 4, i01 = i00 + sw * 4, i11 = i01 + 4;
+    for (let c = 0; c < 3; c++) out[o + c] = (s[i00 + c] * (1 - fx) + s[i10 + c] * fx) * (1 - fy) + (s[i01 + c] * (1 - fx) + s[i11 + c] * fx) * fy;
+    out[o + 3] = 255;
+  }
+  return {w:W, h:H, d:out};
+}
+
+/* ---------- görüntü işleme ---------- */
+function blur(img, r) {
+  const {w, h, d} = img, tmp = new Float32Array(w * h * 3), out = new Uint8ClampedArray(d.length), n = 2 * r + 1;
+  for (let y = 0; y < h; y++) for (let c = 0; c < 3; c++) { let acc = 0; for (let k = -r; k <= r; k++) acc += d[(y * w + Math.min(w - 1, Math.max(0, k))) * 4 + c];
+    for (let x = 0; x < w; x++) { tmp[(y * w + x) * 3 + c] = acc / n; acc += d[(y * w + Math.min(w - 1, x + r + 1)) * 4 + c] - d[(y * w + Math.max(0, x - r)) * 4 + c]; } }
+  for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) { let acc = 0; for (let k = -r; k <= r; k++) acc += tmp[(Math.min(h - 1, Math.max(0, k)) * w + x) * 3 + c];
+    for (let y = 0; y < h; y++) { out[(y * w + x) * 4 + c] = acc / n; acc += tmp[(Math.min(h - 1, y + r + 1) * w + x) * 3 + c] - tmp[(Math.max(0, y - r) * w + x) * 3 + c]; } }
+  for (let i = 3; i < out.length; i += 4) out[i] = 255;
+  return {w, h, d:out};
+}
+const inBand = (u, v) => { const b = CELL * .08, a = u % CELL, c = v % CELL; return a < b || a > CELL - b || c < b || c > CELL - b; };
+function bandMedian(img) {
+  const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)]; let n = 0;
+  for (let v = 0; v < img.h; v++) for (let u = 0; u < img.w; u++) if (inBand(u, v)) { const o = (v * img.w + u) * 4; for (let c = 0; c < 3; c++) hist[c][img.d[o + c]]++; n++; }
+  return hist.map(hh => { let s = 0; for (let i = 0; i < 256; i++) { s += hh[i]; if (s >= n / 2) return Math.max(1, i); } return 255; });
+}
+function grayOf(img) { const g = new Float32Array(img.w * img.h); for (let i = 0; i < g.length; i++) g[i] = .299 * img.d[i * 4] + .587 * img.d[i * 4 + 1] + .114 * img.d[i * 4 + 2]; return g; }
+function sobel(g, w, h) {
+  const m = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    const gx = g[i - w + 1] + 2 * g[i + 1] + g[i + w + 1] - g[i - w - 1] - 2 * g[i - 1] - g[i + w - 1];
+    const gy = g[i + w - 1] + 2 * g[i + w] + g[i + w + 1] - g[i - w - 1] - 2 * g[i - w] - g[i - w + 1];
+    m[i] = Math.hypot(gx, gy);
+  }
+  return m;
+}
+
+function morph(m, w, h, r, dil) { // dil=1: genişletme, 0: aşındırma (kare yapı elemanı)
+  const t = new Uint8Array(w * h), o = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = dil ? 0 : 1; for (let k = -r; k <= r; k++) { const xx = x + k; const q = xx < 0 || xx >= w ? (dil ? 0 : 1) : m[y * w + xx]; if (dil ? q : !q) { v = dil ? 1 : 0; break; } } t[y * w + x] = v; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = dil ? 0 : 1; for (let k = -r; k <= r; k++) { const yy = y + k; const q = yy < 0 || yy >= h ? (dil ? 0 : 1) : t[yy * w + x]; if (dil ? q : !q) { v = dil ? 1 : 0; break; } } o[y * w + x] = v; }
+  return o;
+}
+function fillHoles(m, w, h) { // kenardan ulaşılamayan boş bölgeler = delik → doldur
+  const out = new Uint8Array(m), seen = new Uint8Array(w * h), st = [];
+  for (let x = 0; x < w; x++) { st.push(x, (h - 1) * w + x); } for (let y = 0; y < h; y++) { st.push(y * w, y * w + w - 1); }
+  while (st.length) { const q = st.pop(); if (seen[q] || m[q]) continue; seen[q] = 1; const x = q % w, y = (q / w) | 0;
+    if (x > 0) st.push(q - 1); if (x < w - 1) st.push(q + 1); if (y > 0) st.push(q - w); if (y < h - 1) st.push(q + w); }
+  for (let i = 0; i < w * h; i++) if (!m[i] && !seen[i]) out[i] = 1;
+  return out;
+}
+const COLORS = {kırmızı:'#d62828', turuncu:'#f57c00', sarı:'#f6c700', yeşil:'#1f9d45', mavi:'#1e5fd6', mor:'#7b3fbf', pembe:'#e85d9b', kahverengi:'#7a4a24', siyah:'#1b1b1b', gri:'#8b9196', beyaz:'#f4f1e6'};
+function colorName(r, g, b) { // HSV ile piksel renk adı
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), v = mx / 255, s = mx ? (mx - mn) / mx : 0;
+  if (v < .18) return 'siyah';
+  if (s < .2) return v > .72 ? 'beyaz' : v < .3 ? 'siyah' : 'gri';
+  let hh = mx === r ? ((g - b) / (mx - mn)) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4; hh = (hh * 60 + 360) % 360;
+  if (hh >= 8 && hh < 45 && v < .58) return 'kahverengi';
+  if (hh < 12 || hh >= 340) return 'kırmızı'; if (hh < 40) return 'turuncu'; if (hh < 70) return 'sarı';
+  if (hh < 165) return 'yeşil'; if (hh < 255) return 'mavi'; if (hh < 290) return 'mor'; return 'pembe';
+}
+function pickColor(cnt, n) { // gri/siyah çoğu zaman gölgedir: başka bir renk %20'yi geçiyorsa onu seç
+  const e = Object.entries(cnt).sort((a, b) => b[1] - a[1]), main = e.find(([k, v]) => !['gri', 'siyah'].includes(k) && v / n >= .2);
+  return main ? main[0] : e[0][0];
+}
+const normColor = c => { c = String(c || '').toLowerCase().trim(); const syn = {krem:'beyaz', bej:'beyaz', 'kırık beyaz':'beyaz', lacivert:'mavi', turkuaz:'mavi', 'açık mavi':'mavi', bordo:'kırmızı', kahve:'kahverengi', eflatun:'mor', lila:'mor', 'koyu yeşil':'yeşil', altın:'sarı'}; return syn[c] || c; };
+function analyze(im, ref) {
+  const t0 = performance.now();
+  const useRef = ref && S.mode !== 'abs';
+  if (S.mode === 'ref' && !ref) throw new Error('"Yalnızca referans farkı" seçili ama referans yüklenmedi.');
+  const T = blur(rectify(im), 2), R = useRef ? blur(rectify(ref), 2) : null;
+  const mT = bandMedian(T), gain = R ? bandMedian(R).map((v, c) => Math.min(1.6, Math.max(.6, v / mT[c]))) : [1, 1, 1];
+  for (let i = 0; i < T.d.length; i += 4) for (let c = 0; c < 3; c++) T.d[i + c] = T.d[i + c] * gain[c];
+  const gT = grayOf(T), eT = sobel(gT, T.w, T.h), gR = R && grayOf(R), eR = R && sobel(gR, R.w, R.h);
+  const trayGray = R ? null : (() => { const m = bandMedian(T); return .299 * m[0] + .587 * m[1] + .114 * m[2]; })();
+  const mask = new Uint8Array(T.w * T.h), m0 = Math.round(CELL * S.roi / 100), cells = [];
+  const thr2 = S.pixThr * S.pixThr;
+  const SH = 16, cl = (a, lo, hi) => a < lo ? lo : a > hi ? hi : a;
+  for (let j = 0; j < S.rows; j++) for (let i = 0; i < S.cols; i++) {
+    let n = 0, sg = 0, sgR = 0, ed = 0, edR = 0, hit = 0, sat = 0, dx = 0, dy = 0;
+    if (R) { // göz bazında hizalama: referansı ±16 px kaydırıp en iyi örtüşmeyi ara (tüm göz alanı, duvarlar dahil)
+      const err = (sx, sy) => { let e = 0; for (let v = j * CELL; v < (j + 1) * CELL; v += 2) for (let u = i * CELL; u < (i + 1) * CELL; u += 2) e += Math.abs(gT[v * T.w + u] - gR[cl(v + sy, 0, R.h - 1) * R.w + cl(u + sx, 0, R.w - 1)]); return e; };
+      let best = 1e18;
+      for (let sy = -SH; sy <= SH; sy += 4) for (let sx = -SH; sx <= SH; sx += 4) { const e = err(sx, sy); if (e < best) { best = e; dx = sx; dy = sy; } }
+      const cx = dx, cy = dy;
+      for (let sy = cy - 2; sy <= cy + 2; sy++) for (let sx = cx - 2; sx <= cx + 2; sx++) { const e = err(sx, sy); if (e < best) { best = e; dx = sx; dy = sy; } }
+    }
+    for (let v = j * CELL + m0; v < (j + 1) * CELL - m0; v++) for (let u = i * CELL + m0; u < (i + 1) * CELL - m0; u++) {
+      const p = v * T.w + u, o = p * 4, r = T.d[o], g = T.d[o + 1], b = T.d[o + 2];
+      n++; sg += gT[p]; if (eT[p] > EDGE_PIX) ed++;
+      const mx = Math.max(r, g, b), s = mx ? (mx - Math.min(r, g, b)) / mx : 0; sat += s;
+      let on;
+      if (R) { const q = cl(v + dy, 0, R.h - 1) * R.w + cl(u + dx, 0, R.w - 1), qo = q * 4; sgR += gR[q]; if (eR[q] > EDGE_PIX) edR++; const dr = r - R.d[qo], dg = g - R.d[qo + 1], db = b - R.d[qo + 2]; on = dr * dr + dg * dg + db * db > thr2; }
+      else on = (s > .22 && mx > 40) || gT[p] < trayGray - S.pixThr * 1.5;
+      if (on) { hit++; mask[p] = 1; }
+    }
+    // --- tanıma eki: morfolojik kapama + delik doldurma (beyaz-beyaz düşük kontrastta parçanın çevresi halka gibi çıkar; içi doldurulur)
+    const X0 = i * CELL + m0, Y0 = j * CELL + m0, rw = CELL - 2 * m0, rh = CELL - 2 * m0;
+    const Lm = new Uint8Array(rw * rh); for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) Lm[y * rw + x] = mask[(Y0 + y) * T.w + X0 + x];
+    const Fm = fillHoles(morph(morph(Lm, rw, rh, 3, 1), rw, rh, 3, 0), rw, rh);
+    let fill = 0; const cnt = {}; let sr = 0, sgc = 0, sb = 0, rr = 0, rg = 0, rb = 0;
+    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) if (Fm[y * rw + x]) {
+      fill++; const p = (Y0 + y) * T.w + X0 + x, o = p * 4; if (!mask[p]) mask[p] = 2;
+      const nm = colorName(T.d[o], T.d[o + 1], T.d[o + 2]); cnt[nm] = (cnt[nm] || 0) + 1;
+      sr += T.d[o]; sgc += T.d[o + 1]; sb += T.d[o + 2];
+      if (R) { const qo = (cl(Y0 + y + dy, 0, R.h - 1) * R.w + cl(X0 + x + dx, 0, R.w - 1)) * 4; rr += R.d[qo]; rg += R.d[qo + 1]; rb += R.d[qo + 2]; }
+    }
+    const rawScore = hit / n;
+    hit = fill;
+    const score = hit / n, edge = ed / n, edgeR = R ? edR / n : 0, dEdge = R ? edge - edgeR : edge;
+    const a = score * 100 >= S.cellThr, bEdge = dEdge * 100 >= (R ? S.edgeThr : S.edgeThr * 2);
+    const present = a || bEdge, ratio = score * 100 / S.cellThr;
+    const conf = present ? Math.min(.99, .5 + .5 * Math.min(1, a ? ratio - 1 : .4)) : Math.min(.99, .5 + .5 * Math.max(0, 1 - ratio));
+    const color = fill ? pickColor(cnt, fill) : '', rgb = fill ? [sr / fill, sgc / fill, sb / fill] : null;
+    const contrast = fill && R ? Math.hypot(sr / fill - rr / fill, sgc / fill - rg / fill, sb / fill - rb / fill) : null;
+    cells.push({rawScore, color: present ? color : '', rgb, contrast, low: present && contrast != null && contrast < 70, id:j * S.cols + i + 1, r:j, c:i, mean:sg / n, refMean:R ? sgR / n : null, edge, edgeR:R ? edgeR : null, sat:sat / n, score, present, conf, dx, dy, by:a ? 'fark' : bEdge ? 'kenar' : ''});
+  }
+  return {name:im.name, cells, T, gT, eT, mask, useRef:!!R, gain, ms:performance.now() - t0, rows:S.rows, cols:S.cols};
+}
+
+/* ---------- Gemini ---------- */
+function labelled(img, label) {
+  const c = document.createElement('canvas'); c.width = img.w; c.height = img.h;
+  const g = c.getContext('2d'); g.putImageData(new ImageData(new Uint8ClampedArray(img.d), img.w, img.h), 0, 0);
+  if (label) { g.font = '700 16px Barlow, sans-serif';
+    for (let j = 0; j < S.rows; j++) for (let i = 0; i < S.cols; i++) { const x = i * CELL + 3, y = j * CELL + 3; g.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(x, y, 24, 19); g.fillStyle = '#fff'; g.fillText(j * S.cols + i + 1, x + 3, y + 15); } }
+  return c.toDataURL('image/jpeg', .85).split(',')[1];
+}
+async function gemini(im, ref) {
+  const key = $('key').value.trim();
+  if (!key) throw new Error('Gemini için önce API anahtarını gir.');
+  const n = S.rows * S.cols, parts = [];
+  const prompt = `Bu bir makine görüşü kalite kontrol görevi. Görüntüde ${S.rows} satır × ${S.cols} sütun = ${n} gözlü bölmeli bir kalıp (buz kalıbı) tepeden görülüyor. Görüntü perspektifi düzeltilmiş ve tam olarak göz ızgarasına kırpılmış: her göz eşit büyüklükte bir kare. Gözler soldan sağa, yukarıdan aşağıya 1'den ${n}'e kadar numaralı; numara her gözün sol üst köşesindeki küçük siyah etikette yazıyor. Etiketler nesne değildir.` +
+    (ref ? ' İLK görüntü tüm gözleri BOŞ olan referans kalıptır. İKİNCİ görüntü kontrol edilecek test görüntüsüdür. Kararı ikinci görüntü için ver; referansla karşılaştırmak için kullan.' : '') +
+    ` Her göz için içinde boncuk, düğme veya başka bir nesne olup olmadığını belirle. Gölge, ışık yansıması, su lekesi ve kalıbın kendi kıvrımları nesne değildir. Nesneyi kısaca adlandır. Dolu gözlerde nesnenin baskın rengini color alanına YALNIZCA şu listeden biriyle yaz: kırmızı, turuncu, sarı, yeşil, mavi, mor, pembe, kahverengi, siyah, gri, beyaz. Boş gözlerde color boş kalsın. Emin değilsen confidence değerini düşük ver. ${n} gözün hepsi için cevap ver.`;
+  parts.push({text:prompt});
+  if (ref) parts.push({inline_data:{mime_type:'image/jpeg', data:labelled(rectify(ref), true)}});
+  parts.push({inline_data:{mime_type:'image/jpeg', data:labelled(rectify(im), true)}});
+  const body = {contents:[{parts}], generationConfig:{temperature:0, responseMimeType:'application/json',
+    responseSchema:{type:'OBJECT', properties:{cells:{type:'ARRAY', items:{type:'OBJECT', properties:{id:{type:'INTEGER'}, present:{type:'BOOLEAN'}, item:{type:'STRING'}, color:{type:'STRING'}, confidence:{type:'NUMBER'}}, required:['id','present','confidence']}}, note:{type:'STRING'}}, required:['cells']}}};
+  const t0 = performance.now();
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(S.model)}:generateContent`, {method:'POST', headers:{'Content-Type':'application/json', 'x-goog-api-key':key}, body:JSON.stringify(body)});
+  const js = await res.json().catch(() => ({}));
+  const ms = performance.now() - t0;
+  if (!res.ok) {
+    const m = js.error?.message || res.statusText;
+    if (res.status === 429) throw new Error('Gemini hız/kota sınırı (429). Biraz bekleyip tekrar dene ya da istek arasını artır. ' + m);
+    if (res.status === 404) throw new Error('Model bulunamadı (404): ' + S.model + '. "Modelleri listele" ile geçerli bir model seç.');
+    if (res.status === 400 || res.status === 403) throw new Error('Gemini isteği reddedildi (' + res.status + '). Anahtarı kontrol et. ' + m);
+    throw new Error('Gemini hatası ' + res.status + ': ' + m);
+  }
+  const text = (js.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
+  let data;
+  try { data = JSON.parse(text.replace(/```json|```/g, '').trim()); }
+  catch (e) { const m = text.match(/\{[\s\S]*\}/); if (!m) throw new Error('Gemini cevabı JSON değil: ' + text.slice(0, 160)); data = JSON.parse(m[0]); }
+  const map = {}; for (const c of data.cells || []) map[c.id] = {present:!!c.present, item:c.item || '', color:normColor(c.color), conf:+c.confidence || 0};
+  return {map, ms, note:data.note || '', raw:text};
+}
+function fuse(loc, gem) {
+  return loc.cells.map(c => {
+    const g = gem?.map[c.id];
+    const L = c.present ? 'VAR' : 'YOK', G = g ? (g.present ? 'VAR' : 'YOK') : null;
+    let F = L, why = '';
+    if (G && G !== L) { F = 'İNCELE'; why = 'var/yok'; }
+    else if (G && L === 'VAR' && S.colorCheck && c.color && g.color && c.color !== g.color) { F = 'İNCELE'; why = 'renk'; }
+    return {id:c.id, L, G, F, why, item:g?.item || '', gconf:g?.conf, col:c.color, gcol:G === 'VAR' ? g.color : '', low:c.low};
+  });
+}
+function verdict(f) { return f.some(x => x.F === 'İNCELE') ? 'İNCELE' : f.some(x => x.F === 'YOK') ? 'NOK' : 'OK'; }
+
+/* ---------- çizim ---------- */
+function put(cv, w, h, fill) { cv.width = w; cv.height = h; const g = cv.getContext('2d'); const id = g.createImageData(w, h); fill(id.data); g.putImageData(id, 0, 0); return g; }
+function render(res, gem) {
+  $('pipeCard').hidden = false; $('resCard').hidden = false;
+  const {T, gT, eT, mask} = res, w = T.w, h = T.h, N = w * h;
+  put($('cRect'), w, h, d => d.set(T.d));
+  put($('cGray'), w, h, d => { for (let i = 0; i < N; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = gT[i]; d[i * 4 + 3] = 255; } });
+  put($('cEdge'), w, h, d => { for (let i = 0; i < N; i++) { const v = eT[i] > EDGE_PIX ? 255 : Math.min(120, eT[i] / 2); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; } });
+  put($('cDiff'), w, h, d => { for (let i = 0; i < N; i++) { const v = gT[i] * .35; d[i * 4] = mask[i] ? 255 : v; d[i * 4 + 1] = mask[i] === 2 ? 170 : mask[i] ? 60 : v; d[i * 4 + 2] = mask[i] ? 40 : v; d[i * 4 + 3] = 255; } });
+  $('diffCap').textContent = res.useRef ? '4 · Fark maskesi: kırmızı = fark, turuncu = doldurulan bölge' : '4 · Nesne maskesi (renk + koyuluk, referanssız)';
+  const f = fuse(res, gem);
+  const g = put($('cHeat'), w, h, d => d.set(T.d)), m0 = Math.round(CELL * S.roi / 100);
+  g.font = '700 18px Barlow, sans-serif';
+  for (const c of res.cells) {
+    const x = c.c * CELL, y = c.r * CELL, st = f[c.id - 1].F;
+    g.fillStyle = st === 'VAR' ? 'rgba(22,163,74,.28)' : st === 'YOK' ? 'rgba(220,38,38,.38)' : 'rgba(242,183,5,.4)';
+    g.fillRect(x, y, CELL, CELL);
+    g.setLineDash([5, 4]); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(x + m0, y + m0, CELL - 2 * m0, CELL - 2 * m0); g.setLineDash([]);
+    g.strokeStyle = '#111'; g.strokeRect(x, y, CELL, CELL);
+    g.fillStyle = '#000'; g.fillRect(x + 2, y + 2, 74, 22); g.fillStyle = '#fff'; g.fillText(c.id + ' · ' + Math.round(c.score * 100) + '%', x + 5, y + 19);
+  }
+  // kutucuklar
+  $('tiles').style.gridTemplateColumns = `repeat(${S.cols},minmax(92px,1fr))`;
+  const sw = (n) => n ? `<i class="sw" style="background:${COLORS[n] || '#999'}"></i>${esc(n)}` : '—';
+  $('tiles').innerHTML = res.cells.map((c, k) => { const x = f[k]; return `<div class="tile" data-f="${x.F}"><b>${c.id}</b><span class="st">${x.F}</span><span>Yerel: ${x.L} · ${Math.round(c.score * 100)}%</span>${x.L === 'VAR' ? `<span>Renk: ${sw(x.col)}${x.low ? ' <em>düşük kontrast</em>' : ''}</span>` : ''}<span>Gemini: ${x.G ? esc(x.G) + (x.gconf != null ? ' · ' + Math.round(x.gconf * 100) + '%' : '') : '—'}</span>${x.G === 'VAR' ? `<span>G. renk: ${sw(x.gcol)}</span>` : ''}${x.why ? `<span class="why">Neden: ${x.why === 'renk' ? 'renk uyuşmuyor' : 'var/yok uyuşmuyor'}</span>` : ''}</div>`; }).join('');
+  const v = verdict(f), miss = f.filter(x => x.F === 'YOK').map(x => x.id), rev = f.filter(x => x.F === 'İNCELE').map(x => x.id);
+  const agree = gem ? f.filter(x => x.G === x.L).length : null, both = f.filter(x => x.L === 'VAR' && x.G === 'VAR' && x.col && x.gcol), cAgree = both.filter(x => x.col === x.gcol).length;
+  $('kpis').innerHTML = [
+    ['Karar', v], ['Eksik gözler', miss.length ? miss.join(', ') : 'yok'], ['İncelenecek', rev.length ? rev.join(', ') : '—'],
+    ['Dolu / toplam', f.filter(x => x.F === 'VAR').length + ' / ' + f.length],
+    ['Yerel–Gemini uyumu', agree == null ? 'Gemini çalışmadı' : agree + ' / ' + f.length], ['Renk uyumu', both.length ? cAgree + ' / ' + both.length : '—'],
+    ['Yerel süre', res.ms.toFixed(0) + ' ms'], ['Gemini süre', gem ? (gem.ms / 1000).toFixed(1) + ' s' : '—'],
+    ['Işık dengeleme (R,G,B)', res.gain.map(x => x.toFixed(2)).join(' · ')]
+  ].map(([a, b]) => `<div class="kpi"><span>${a}</span><b${String(b).length > 14 ? ' class="s"' : ''}>${esc(b)}</b></div>`).join('');
+  $('resName').textContent = res.name;
+  $('cellTable').innerHTML = '<tr><th>Göz</th><th>Ort. gri</th><th>Ref. gri</th><th>Kenar %</th><th>Ref. kenar %</th><th>Kayma (px)</th><th>Ham fark</th><th>Doluluk (doldurulmuş)</th><th>Neden</th><th>Yerel</th><th>Renk</th><th>Kontrast</th><th>Gemini</th><th>G. renk</th><th>Nesne</th><th>Son</th></tr>' +
+    res.cells.map((c, k) => `<tr><td>${c.id}</td><td class="n">${c.mean.toFixed(0)}</td><td class="n">${c.refMean == null ? '—' : c.refMean.toFixed(0)}</td><td class="n">${(c.edge * 100).toFixed(1)}</td><td class="n">${c.edgeR == null ? '—' : (c.edgeR * 100).toFixed(1)}</td><td class="n">${res.useRef ? c.dx + ', ' + c.dy : '—'}</td><td class="n">${(c.rawScore * 100).toFixed(1)}%</td><td class="n">${(c.score * 100).toFixed(1)}%</td><td>${c.by || '—'}</td><td>${f[k].L} (${Math.round(c.conf * 100)}%)</td><td>${c.color || '—'}</td><td class="n">${c.contrast == null || !c.present ? '—' : c.contrast.toFixed(0)}</td><td>${f[k].G || '—'}</td><td>${f[k].gcol || '—'}</td><td>${esc(f[k].item) || '—'}</td><td><b>${f[k].F}</b></td></tr>`).join('');
+  const lamp = $('lamp'); lamp.dataset.s = v; $('lampTxt').textContent = v;
+  $('lampSub').textContent = v === 'OK' ? 'Tüm gözler dolu' : v === 'NOK' ? 'Eksik: ' + miss.join(', ') : 'Kararsız gözler: ' + f.filter(x => x.F === 'İNCELE').map(x => x.id + (x.why === 'renk' ? ' (renk)' : ' (var/yok)')).join(', ');
+  return {v, miss, rev, f};
+}
+
+/* ---------- tekli analiz ---------- */
+function runLocal(addLog) {
+  if (!testImg) return;
+  try {
+    last = analyze(testImg, refImg);
+    const out = render(last, lastGem);
+    msg('runMsg', ok4(testImg.corners) || ok4(corners) ? '' : 'Köşe seçilmedi: görüntünün %4 içi kullanıldı. Doğru sonuç için 4 köşeyi seç.');
+    if (addLog) addEntry(testImg.name, out, last, lastGem);
+  } catch (e) { msg('runMsg', e.message, true); }
+}
+$('analyze').addEventListener('click', () => { lastGem = null; runLocal(true); });
+$('askGemini').addEventListener('click', async () => {
+  if (!testImg) return;
+  const b = $('askGemini'); b.disabled = true; msg('runMsg', 'Gemini’ye gönderiliyor…');
+  try { if (!last) last = analyze(testImg, refImg); lastGem = await gemini(testImg, refImg && S.mode !== 'abs' ? refImg : null); const out = render(last, lastGem); addEntry(testImg.name, out, last, lastGem); msg('runMsg', lastGem.note ? 'Gemini notu: ' + lastGem.note : 'Gemini cevabı alındı.'); }
+  catch (e) { msg('runMsg', e.message, true); }
+  b.disabled = false;
+});
+$('listModels').addEventListener('click', async () => {
+  const key = $('key').value.trim(); if (!key) return msg('setupMsg', 'Önce API anahtarını gir.', true);
+  try {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {headers:{'x-goog-api-key':key}});
+    const js = await r.json(); if (!r.ok) throw new Error(js.error?.message || r.status);
+    const names = (js.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/.test(m.name)).map(m => m.name.replace('models/', ''));
+    $('models').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
+    msg('setupMsg', names.length + ' model bulundu. Model kutusuna tıklayıp seçebilirsin: ' + names.filter(n => /flash/.test(n)).slice(0, 6).join(', '));
+  } catch (e) { msg('setupMsg', 'Model listesi alınamadı: ' + e.message, true); }
+});
+
+/* ---------- kayıt ---------- */
+function addEntry(name, out, res, gem) {
+  log.unshift({zaman:new Date().toLocaleString('tr-TR'), dosya:name, karar:out.v, eksik:out.miss, incele:out.rev, yerel_ms:Math.round(res.ms), gemini_ms:gem ? Math.round(gem.ms) : null,
+    model:gem ? S.model : null, ayar:{izgara:S.rows + 'x' + S.cols, piksel_esik:S.pixThr, doluluk_esik:S.cellThr, kenar_esik:S.edgeThr, kenar_payi:S.roi, referans:res.useRef}});
+  drawLog();
+}
+function drawLog() {
+  $('logTable').innerHTML = log.length ? '<tr><th>Zaman</th><th>Dosya</th><th>Karar</th><th>Eksik</th><th>Yerel</th><th>Gemini</th></tr>' + log.slice(0, 30).map(l => `<tr><td>${esc(l.zaman)}</td><td>${esc(l.dosya)}</td><td>${l.karar}</td><td>${l.eksik.join(', ') || '—'}</td><td>${l.yerel_ms} ms</td><td>${l.gemini_ms == null ? '—' : (l.gemini_ms / 1000).toFixed(1) + ' s'}</td></tr>`).join('') : '<tr><td>Henüz analiz yok.</td></tr>';
+}
+drawLog();
+async function copy(text, id) {
+  try { await navigator.clipboard.writeText(text); msg(id, 'Panoya kopyalandı.'); }
+  catch (e) { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); try { document.execCommand('copy'); msg(id, 'Panoya kopyalandı.'); } catch (_) { msg(id, 'Kopyalanamadı.', true); } t.remove(); }
+}
+function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+$('copyLog').addEventListener('click', () => copy(JSON.stringify(log, null, 2), 'batchMsg'));
+$('dlLog').addEventListener('click', () => download('kayit.json', JSON.stringify(log, null, 2), 'application/json'));
+
+/* ---------- toplu test ---------- */
+dropZone($('batchDrop'), $('batchFile'), async files => {
+  msg('batchMsg', files.length + ' fotoğraf yükleniyor…');
+  for (const f of files) { try { batch.push({im:await loadImage(f), exp:'', loc:null, gem:null}); } catch (e) { msg('batchMsg', e.message, true); } }
+  msg('batchMsg', batch.length + ' fotoğraf hazır. Beklenen boş gözleri yaz ve çalıştır.');
+  $('runBatch').disabled = !batch.length; drawBatch();
+});
+const parseExp = s => { s = s.trim(); if (!s) return null; if (s === '-' || s === '0') return []; return s.split(/[,;\s]+/).map(Number).filter(n => n > 0).sort((a, b) => a - b); };
+const setStr = a => a.length ? a.join(',') : '-';
+function rowResult(b) {
+  if (!b.loc) return null;
+  const f = fuse(b.loc, b.gem);
+  const fin = f.filter(x => x.F === 'YOK').map(x => x.id);
+  return {f, v:verdict(f), miss:fin, loc:f.filter(x => x.L === 'YOK').map(x => x.id), gem:b.gem ? f.filter(x => x.G === 'YOK').map(x => x.id) : null, fin, rev:f.filter(x => x.F === 'İNCELE').map(x => x.id)};
+}
+function drawBatch() {
+  const t = $('batchTable');
+  if (!batch.length) { t.innerHTML = ''; return; }
+  t.innerHTML = '<tr><th>No</th><th>Fotoğraf</th><th>Beklenen boş</th><th>Yerel</th><th>Gemini</th><th>Son karar</th><th>Doğru mu?</th><th></th></tr>' + batch.map((b, i) => {
+    const r = rowResult(b), e = parseExp(b.exp);
+    const ok = r && e ? (r.rev.length ? '<span class="rev">İncele</span>' : setStr(r.fin) === setStr(e) ? '<span class="ok">Evet</span>' : '<span class="bad">Hayır</span>') : '—';
+    return `<tr><td>${i + 1}</td><td><canvas data-i="${i}" width="84" height="56"></canvas><br><small>${esc(b.im.name)}</small></td><td><input data-i="${i}" value="${esc(b.exp)}" placeholder="3,7 ya da -" aria-label="Beklenen boş gözler, fotoğraf ${i + 1}"></td>` +
+      `<td>${r ? setStr(r.loc) : '—'}</td><td>${r && r.gem ? setStr(r.gem) : '—'}</td><td>${r ? `<b>${r.v}</b> ${setStr(r.fin)}${r.rev.length ? ' · incele: ' + r.rev.join(',') : ''}` : '—'}</td><td>${ok}</td><td><button class="btn" data-show="${i}">Göster</button></td></tr>`;
+  }).join('');
+  t.querySelectorAll('canvas').forEach(c => { const im = batch[c.dataset.i].im; c.height = Math.round(84 * im.canvas.height / im.canvas.width); c.getContext('2d').drawImage(im.canvas, 0, 0, c.width, c.height); });
+  t.querySelectorAll('input').forEach(inp => inp.addEventListener('change', () => { batch[inp.dataset.i].exp = inp.value; setTimeout(drawBatch); }));
+  t.querySelectorAll('[data-show]').forEach(btn => btn.addEventListener('click', () => {
+    const b = batch[btn.dataset.show]; testImg = b.im; lastGem = b.gem; setView(testImg); $('analyze').disabled = $('askGemini').disabled = false;
+    last = analyze(testImg, refImg); render(last, lastGem); $('resCard').scrollIntoView({behavior:'smooth'});
+  }));
+  drawMetrics();
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+$('runBatch').addEventListener('click', async () => {
+  const useG = $('batchGem').checked, b0 = $('runBatch'); b0.disabled = true;
+  try {
+    for (let i = 0; i < batch.length; i++) {
+      msg('batchMsg', `${i + 1} / ${batch.length} işleniyor…`);
+      const b = batch[i]; b.loc = analyze(b.im, refImg);
+      if (useG) { try { if (i) await sleep(S.delay * 1000); b.gem = await gemini(b.im, refImg && S.mode !== 'abs' ? refImg : null); } catch (e) { msg('batchMsg', `${i + 1}. fotoğrafta Gemini: ${e.message}`, true); b.gem = null; } }
+      addEntry(b.im.name, rowResult(b), b.loc, b.gem); drawBatch();
+    }
+    if (!$('batchMsg').classList.contains('err')) msg('batchMsg', 'Bitti. Doğru mu sütunu için beklenen boş gözleri doldurmayı unutma.');
+  } catch (e) { msg('batchMsg', e.message, true); }
+  b0.disabled = false; $('copyMd').disabled = $('dlCsv').disabled = false;
+});
+function metricsFor(src) {
+  let TP = 0, FN = 0, FP = 0, TN = 0, rev = 0, ph = 0, phOk = 0;
+  for (const b of batch) {
+    const r = rowResult(b), e = parseExp(b.exp); if (!r || !e) continue;
+    if (src === 'gem' && !b.gem) continue;
+    ph++; const real = new Set(e); let good = true;
+    for (const x of r.f) {
+      const st = src === 'loc' ? x.L : src === 'gem' ? x.G : x.F, empty = real.has(x.id);
+      if (st === 'İNCELE') { rev++; good = false; continue; }
+      const sayYok = st === 'YOK';
+      if (empty && sayYok) TP++; else if (empty) { FN++; good = false; } else if (sayYok) { FP++; good = false; } else TN++;
+    }
+    if (good) phOk++;
+  }
+  return {TP, FN, FP, TN, rev, ph, phOk, ...colorStats()};
+}
+function colorStats() {
+  let cb = 0, ca = 0, rv = 0, rc = 0;
+  for (const b of batch) { const r = rowResult(b); if (!r) continue; for (const x of r.f) { if (x.L === 'VAR' && x.G === 'VAR' && x.col && x.gcol) { cb++; if (x.col === x.gcol) ca++; } if (x.why === 'var/yok') rv++; if (x.why === 'renk') rc++; } }
+  return {cb, ca, rv, rc};
+}
+function drawMetrics() {
+  const names = {loc:'Yerel görüntü işleme', gem:'Gemini', fin:'İki görüşlü son karar'};
+  $('metrics').innerHTML = ['loc', 'gem', 'fin'].map(k => {
+    const m = metricsFor(k); if (!m.ph) return '';
+    const pr = m.TP + m.FP ? m.TP / (m.TP + m.FP) : null, rc = m.TP + m.FN ? m.TP / (m.TP + m.FN) : null, tot = m.TP + m.FN + m.FP + m.TN;
+    const pct = x => x == null ? '—' : (x * 100).toFixed(0) + '%';
+    return `<div class="mbox"><h3>${names[k]}</h3><div>Fotoğraf doğruluğu: <b>${m.phOk} / ${m.ph} = ${pct(m.phOk / m.ph)}</b></div><div>Göz doğruluğu: <b>${tot ? pct((m.TP + m.TN) / tot) : '—'}</b> (${tot} göz)${m.rev ? ` · ${m.rev} göz insana gönderildi` : ''}</div>
+      <div class="cm"><div class="h"></div><div class="h">Sistem: YOK</div><div class="h">Sistem: VAR</div>
+      <div class="h">Gerçek: boş</div><div>Doğru ret<br><b>${m.TP}</b></div><div class="fn">Yanlış kabul<br><b>${m.FN}</b></div>
+      <div class="h">Gerçek: dolu</div><div>Yanlış ret<br><b>${m.FP}</b></div><div>Doğru kabul<br><b>${m.TN}</b></div></div>
+      <div>Kesinlik ${pct(pr)} · Duyarlılık ${pct(rc)}</div>${k === 'fin' && m.cb ? `<div>Renk uyumu (ikisi de VAR): <b>${m.ca} / ${m.cb}</b> · Kararsızlık: ${m.rv} var/yok, ${m.rc} renk</div>` : ''}</div>`;
+  }).join('');
+}
+function mdTable() {
+  const rows = batch.map((b, i) => { const r = rowResult(b), e = parseExp(b.exp);
+    const ok = r && e ? (r.rev.length ? 'İncele' : setStr(r.fin) === setStr(e) ? 'Evet' : 'Hayır') : '';
+    return `| ${i + 1} | ${b.im.name} | ${e ? (e.length ? 'NOK, boş: ' + e.join(',') : 'OK') : ''} | ${r ? r.v + (r.fin.length ? ', boş: ' + r.fin.join(',') : '') + (r.rev.length ? ', incele: ' + r.rev.join(',') : '') : ''} | ${ok} |`; });
+  const m = metricsFor('fin');
+  return '| No | Fotoğraf | Beklenen | Sistem sonucu | Doğru mu? |\n|---|---|---|---|---|\n' + rows.join('\n') + `\n\nDoğruluk oranı: ${m.phOk} / ${m.ph} = ${m.ph ? (m.phOk / m.ph * 100).toFixed(0) : 0} %`;
+}
+$('copyMd').addEventListener('click', () => copy(mdTable(), 'batchMsg'));
+$('dlCsv').addEventListener('click', () => {
+  const lines = ['no;dosya;beklenen_bos;yerel_bos;gemini_bos;son_karar;son_bos;incele;yerel_ms;gemini_ms'];
+  batch.forEach((b, i) => { const r = rowResult(b), e = parseExp(b.exp); lines.push([i + 1, b.im.name, e ? setStr(e) : '', r ? setStr(r.loc) : '', r && r.gem ? setStr(r.gem) : '', r ? r.v : '', r ? setStr(r.fin) : '', r ? r.rev.join(',') : '', b.loc ? Math.round(b.loc.ms) : '', b.gem ? Math.round(b.gem.ms) : ''].join(';')); });
+  download('toplu_test.csv', '﻿' + lines.join('\n'), 'text/csv');
+});
+}
+</script>
+</body>
+</html>
